@@ -13,11 +13,16 @@ import (
 	"github.com/display-protocol/dp1-go/internal/schema"
 )
 
+// Core documents are validated against the latest embedded minor, whatever dpVersion they
+// declare: DP-1 §12 holds that a minor never invalidates a document an earlier one accepted,
+// so the v1.2.0 schema is a superset of v1.1.0 and one schema serves both. The v1.1.0 copies
+// stay embedded because the channels extension still references the v1.1.0 Ref Manifest
+// $defs/Entity, and playlist-group exists only at v1.1.0 (see scripts/check-schema-sync.sh).
 const (
-	playlistSchemaURL                                            = "https://dp1.feralfile.com/schemas/v1.1.0/playlist.json"
+	playlistSchemaURL                                            = "https://dp1.feralfile.com/schemas/v1.2.0/playlist.json"
 	playlistItemSchemaURL                                        = playlistSchemaURL + "#/$defs/PlaylistItem"
 	playlistGroupSchemaURL                                       = "https://dp1.feralfile.com/schemas/v1.1.0/playlist-group.json"
-	refManifestSchemaURL                                         = "https://dp1.feralfile.com/schemas/v1.1.0/ref-manifest.json"
+	refManifestSchemaURL                                         = "https://dp1.feralfile.com/schemas/v1.2.0/ref-manifest.json"
 	channelsExtensionSchemaURL                                   = "https://dp1.feralfile.com/extensions/channels/v1.1.0/schema.json"
 	playlistsExtensionSchemaURL                                  = "https://dp1.feralfile.com/extensions/playlists/v0.2.0/schema.json"
 	playlistWithPlaylistsExtensionSchemaURL                      = "https://dp1.feralfile.com/extensions/playlists/v0.2.0/playlist_with_extension.json"
@@ -108,7 +113,7 @@ func Playlist(data []byte) error {
 }
 
 // PlaylistItem validates raw JSON for a single playlist item against the core
-// schema's PlaylistItem definition (v1.1.0). Callers use itemSchema from
+// schema's PlaylistItem definition (v1.2.0). Callers use itemSchema from
 // dynamic query responseMapping to select validator version in future minors;
 // today all supported dp1/x.y itemSchema values are validated with this definition.
 //

@@ -277,6 +277,19 @@ func TestPlaylistWithPlaylistsExtension_validationFailures(t *testing.T) {
 		{"seriesId_negative", fmt.Sprintf(`{"dpVersion":"1.1.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"seriesId":-1}}}],%s}`, playlistSigBlock)},
 		{"seriesId_non_digit_string", fmt.Sprintf(`{"dpVersion":"1.1.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"seriesId":"12a"}}}],%s}`, playlistSigBlock)},
 		{"seriesId_fractional", fmt.Sprintf(`{"dpVersion":"1.1.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"seriesId":1.5}}}],%s}`, playlistSigBlock)},
+		// chainId (core v1.2.0 §6 "Network"). ProvenanceContract.ChainID is a plain string and
+		// the SDK has no Go-level check of its agreement with chain, so the schema is the only
+		// thing standing between a mismatched pair and a consumer. One case per constraint.
+		{"chainId_not_caip2", chainIDDoc(`{"chain":"other","chainId":"42161"}`)},
+		{"chainId_without_chain", chainIDDoc(`{"chainId":"eip155:42161"}`)},
+		{"chainId_eip155_under_tezos", chainIDDoc(`{"chain":"tezos","chainId":"eip155:1"}`)},
+		{"chainId_eip155_under_other", chainIDDoc(`{"chain":"other","chainId":"eip155:1"}`)},
+		{"chainId_tezos_under_other", chainIDDoc(`{"chain":"other","chainId":"tezos:NetXdQprcVkpaWU"}`)},
+		{"chainId_evm_reference_not_decimal", chainIDDoc(`{"chain":"evm","chainId":"eip155:arbitrum"}`)},
+		{"chainId_tezos_alias", chainIDDoc(`{"chain":"tezos","chainId":"tezos:mainnet"}`)},
+		{"chainId_under_bitmark", chainIDDoc(`{"chain":"bitmark","chainId":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}`)},
+		{"chainId_dependency_under_bitmark", fmt.Sprintf(`{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1"},"dependencies":[{"chain":"bitmark","chainId":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp","uri":"https://a"}]}}],%s}`, playlistSigBlock)},
+		{"chainId_dependency_disagrees", fmt.Sprintf(`{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1"},"dependencies":[{"chain":"tezos","chainId":"eip155:1","uri":"https://a"}]}}],%s}`, playlistSigBlock)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -621,4 +634,60 @@ func assertErrValidation(t *testing.T, err error) {
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("expected errors.Is(err, ErrValidation), got: %v", err)
 	}
+}
+
+// chainIDDoc wraps a provenance.contract JSON object in an otherwise valid v1.2.0 playlist.
+func chainIDDoc(contract string) string {
+	return fmt.Sprintf(`{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":%s}}],%s}`, contract, playlistSigBlock)
+}
+
+// TestChainID_accepted covers what must keep validating: every chain family with a chainId
+// that agrees with it, and above all the legacy contract with no chainId. v1.2.0 is additive
+// (DP-1 §12), so a document that was valid under v1.1.0 may not start failing here — under
+// either dpVersion, on the core schema or the composed one.
+func TestChainID_accepted(t *testing.T) {
+	t.Parallel()
+	contracts := map[string]string{
+		"evm_arbitrum":       `{"chain":"evm","chainId":"eip155:42161","standard":"erc721","address":"0xabc","tokenId":"0"}`,
+		"evm_mainnet":        `{"chain":"evm","chainId":"eip155:1"}`,
+		"tezos_mainnet":      `{"chain":"tezos","chainId":"tezos:NetXdQprcVkpaWU","standard":"fa2"}`,
+		"other_namespace":    `{"chain":"other","chainId":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}`,
+		"legacy_evm_no_id":   `{"chain":"evm","standard":"erc721","address":"0xabc","tokenId":"0"}`,
+		"legacy_tezos_no_id": `{"chain":"tezos"}`,
+		"bitmark_no_id":      `{"chain":"bitmark"}`,
+	}
+	for name, c := range contracts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, v := range []string{"1.1.0", "1.2.0"} {
+				doc := []byte(fmt.Sprintf(`{"dpVersion":%q,"title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":%s,"dependencies":[{"chain":"evm","chainId":"eip155:8453","uri":"https://a"}]}}],%s}`, v, c, playlistSigBlock))
+				if err := Playlist(doc); err != nil {
+					t.Errorf("core, dpVersion %s: %v", v, err)
+				}
+				if err := PlaylistWithPlaylistsExtension(doc); err != nil {
+					t.Errorf("playlists extension, dpVersion %s: %v", v, err)
+				}
+			}
+			item := []byte(fmt.Sprintf(`{"source":"https://a","provenance":{"type":"onChain","contract":%s}}`, c))
+			if err := PlaylistItem(item); err != nil {
+				t.Errorf("core item: %v", err)
+			}
+			if err := PlaylistItemWithPlaylistsExtension(item); err != nil {
+				t.Errorf("playlists extension item: %v", err)
+			}
+		})
+	}
+}
+
+// The core schema and the single-item schemas must refuse a mismatched pair too, not only the
+// composed playlist schema the table above runs: each reaches ProvenanceBlock by its own path
+// (core $defs, the v1.2.0 bundle, the item overlay), and a path can drift on its own.
+func TestChainID_rejectedOnEveryPath(t *testing.T) {
+	t.Parallel()
+	const bad = `{"chain":"tezos","chainId":"eip155:1"}`
+	assertErrValidation(t, Playlist([]byte(chainIDDoc(bad))))
+	assertErrValidation(t, PlaylistWithPlaylistsExtension([]byte(chainIDDoc(bad))))
+	item := []byte(`{"source":"https://a","provenance":{"type":"onChain","contract":` + bad + `}}`)
+	assertErrValidation(t, PlaylistItem(item))
+	assertErrValidation(t, PlaylistItemWithPlaylistsExtension(item))
 }

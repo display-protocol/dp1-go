@@ -1451,3 +1451,47 @@ func TestContentRatingIgnoresCaseVariantMembers(t *testing.T) {
 		t.Fatalf("reasons: %v", out.Items[0].ContentReasons)
 	}
 }
+
+// Every playlist entrypoint reads dpVersion, items and the provenance chain by exact JSON key.
+// Each document below validates (the schema sees the case variant as an unknown property), and
+// each variant, if decoded, would change what Network or CheckChainIDs reports.
+func TestParseAndValidatePlaylist_provenanceExactKeysThroughEveryEntrypoint(t *testing.T) {
+	t.Parallel()
+	const arb = `{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161","address":"0xabc","tokenId":"0"}}`
+	const main = `{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1","address":"0xabc","tokenId":"0"}}`
+	networkCases := map[string]string{
+		"contract":   `{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161"},"Contract":{"chain":"evm","chainId":"eip155:1"}}}],` + dummySigs + `}`,
+		"provenance": `{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":` + arb + `,"Provenance":` + main + `}],` + dummySigs + `}`,
+		"items":      `{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":` + arb + `}],"Items":[{"source":"https://a","provenance":` + main + `}],` + dummySigs + `}`,
+	}
+	parsers := map[string]func([]byte) (*playlist.Playlist, error){
+		"core":           dp1.ParseAndValidatePlaylist,
+		"playlists":      dp1.ParseAndValidatePlaylistWithPlaylistsExtension,
+		"content-rating": dp1.ParseAndValidatePlaylistWithContentRatingExtension,
+		"both":           dp1.ParseAndValidatePlaylistWithPlaylistsAndContentRatingExtensions,
+		"by-fields":      dp1.ParseAndValidatePlaylistByFields,
+	}
+	for pname, parse := range parsers {
+		for cname, doc := range networkCases {
+			p, err := parse([]byte(doc))
+			if err != nil {
+				t.Fatalf("%s/%s: %v", pname, cname, err)
+			}
+			if id, _ := p.Items[0].Provenance.Contract.Network(); id != "eip155:42161" {
+				t.Errorf("%s/%s: Network() = %q, want the validated eip155:42161", pname, cname, id)
+			}
+		}
+		// A bare evm contract under dpVersion 1.2.0 breaks the producer rule; an unknown
+		// "DPVersion" must not hide that.
+		doc := `{"dpVersion":"1.2.0","DPVersion":"1.1.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm"}}}],` + dummySigs + `}`
+		p, err := parse([]byte(doc))
+		if err != nil {
+			t.Fatalf("%s/dpVersion: %v", pname, err)
+		}
+		if got, _ := playlist.CheckChainIDs(p); p.DPVersion != "1.2.0" || len(got) != 1 {
+			t.Errorf("%s/dpVersion: DPVersion %q, findings %+v", pname, p.DPVersion, got)
+		}
+	}
+}
+
+const dummySigs = `"signatures":[{"alg":"ed25519","kid":"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK","ts":"2025-01-01T00:00:00Z","payload_hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","role":"curator","sig":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]`

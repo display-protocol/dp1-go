@@ -44,6 +44,12 @@ var (
 // the exact key from a decoded map[string]json.RawMessage sidesteps that fallback entirely:
 // map keys are literal strings, never folded.
 //
+// "dpVersion" and "items" get the same exact-key treatment, for the provenance helpers: an
+// unknown "DPVersion" must not change which producer rules playlist.CheckChainIDs applies, and
+// an unknown "Items" must not replace the validated items whose networks Network and TokenKey
+// report. Items still decode through PlaylistItem.UnmarshalJSON, which takes its own members by
+// exact key.
+//
 // This runs as a second pass over data instead of a Playlist.UnmarshalJSON, which
 // playlist.Playlist deliberately does not have — see the comment on Playlist.Visibility for why
 // one would be promoted into structs that embed Playlist and take over their decoding.
@@ -52,12 +58,29 @@ func decodePlaylist(data []byte) (*playlist.Playlist, error) {
 	var s struct {
 		shadow
 		Satellites json.RawMessage `json:"satellites,omitempty"`
+		// Sinks: a case-variant key lands here, never in the typed field; exact keys follow.
+		DPVersion json.RawMessage `json:"dpVersion"`
+		Items     json.RawMessage `json:"items"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, err
 	}
 	p := playlist.Playlist(s.shadow)
 	p.Satellites = decodeSatellitesExact(data)
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, err
+	}
+	if raw, ok := top["dpVersion"]; ok {
+		if err := json.Unmarshal(raw, &p.DPVersion); err != nil {
+			return nil, err
+		}
+	}
+	if raw, ok := top["items"]; ok {
+		if err := json.Unmarshal(raw, &p.Items); err != nil {
+			return nil, err
+		}
+	}
 	return &p, nil
 }
 

@@ -191,6 +191,8 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 		// Sinks for case-variant "Override" / "InlineManifest"; exact members are taken below.
 		Override       json.RawMessage `json:"override"`
 		InlineManifest json.RawMessage `json:"inlineManifest"`
+		// Sink for a case-variant "Provenance"; the exact member is decoded below.
+		Provenance json.RawMessage `json:"provenance"`
 	}{item: item(*it)}
 	if err := json.Unmarshal(data, &shadow); err != nil {
 		return err
@@ -224,6 +226,15 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 	// receiver-merge behavior of the default decoder; null clears it.
 	if raw, ok := members["display"]; ok {
 		if err := json.Unmarshal(raw, &it.Display); err != nil {
+			return err
+		}
+	}
+
+	// "provenance" too: an unknown "Provenance" member must not stand in for the validated one,
+	// or ProvenanceContract.Network and TokenKey would report a network the document does not
+	// name. Decoding into the existing pointer keeps receiver-merge; null clears it.
+	if raw, ok := members["provenance"]; ok {
+		if err := json.Unmarshal(raw, &it.Provenance); err != nil {
 			return err
 		}
 	}
@@ -455,15 +466,142 @@ type ProvenanceBlock struct {
 	Dependencies []ProvenanceDep     `json:"dependencies,omitempty"`
 }
 
+// Chain families (DP-1 §6). A family says how to read Address and Standard; it names no
+// network. In particular ChainEVM never means Ethereum mainnet — the network is ChainID.
+const (
+	ChainEVM     = "evm"
+	ChainTezos   = "tezos"
+	ChainBitmark = "bitmark"
+	ChainOther   = "other"
+)
+
+// UnmarshalJSON takes "type", "contract" and "dependencies" by exact JSON key, so a
+// schema-unknown "Contract" or "Dependencies" member cannot replace the validated one before
+// [ProvenanceContract.UnmarshalJSON] ever sees it. Merges into the receiver; null is a no-op.
+// ProvenanceBlock is a leaf type with no embedder in this module.
+func (b *ProvenanceBlock) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members == nil {
+		return nil
+	}
+	out := *b
+	if raw, ok := members["type"]; ok {
+		if err := json.Unmarshal(raw, &out.Type); err != nil {
+			return fmt.Errorf("type: %w", err)
+		}
+	}
+	if raw, ok := members["contract"]; ok {
+		// Into a copy of the receiver's contract, so a partial update merges without writing
+		// through a pointer *b still holds.
+		var c *ProvenanceContract
+		if out.Contract != nil && string(raw) != "null" {
+			cp := *out.Contract
+			c = &cp
+		}
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return fmt.Errorf("contract: %w", err)
+		}
+		out.Contract = c
+	}
+	if raw, ok := members["dependencies"]; ok {
+		// Seed from a copy of the receiver's elements: encoding/json decodes array elements into
+		// the existing backing array, so each ProvenanceDep merges as it would without this method.
+		// A separate array keeps *b untouched if the decode fails. null clears; [] empties.
+		deps := append([]ProvenanceDep(nil), out.Dependencies...)
+		if err := json.Unmarshal(raw, &deps); err != nil {
+			return fmt.Errorf("dependencies: %w", err)
+		}
+		out.Dependencies = deps
+	}
+	*b = out
+	return nil
+}
+
 // ProvenanceContract is contract-specific provenance data.
 type ProvenanceContract struct {
-	Chain    string    `json:"chain,omitempty"`
+	// Chain is the family (one of the Chain* constants), not a network.
+	Chain string `json:"chain,omitempty"`
+	// ChainID is the CAIP-2 id of the network the contract is on ("eip155:8453",
+	// "tezos:NetXdQprcVkpaWU"), added in DP-1 v1.2.0 (§6 "Network"). Empty means the document
+	// does not say: the network is unspecified, and must not be read as Ethereum mainnet. Read
+	// it through [ProvenanceContract.Network], which makes that case explicit.
+	ChainID  string    `json:"chainId,omitempty"`
 	Standard string    `json:"standard,omitempty"`
 	Address  string    `json:"address,omitempty"`
 	SeriesID *SeriesID `json:"seriesId,omitempty"`
 	TokenID  string    `json:"tokenId,omitempty"`
 	URI      string    `json:"uri,omitempty"`
 	MetaHash string    `json:"metaHash,omitempty"`
+}
+
+// UnmarshalJSON decodes a ProvenanceContract taking every member by its exact JSON key, the
+// same way [playlists.Satellite] does, instead of through encoding/json's field matching.
+//
+// The core schema's contract object permits properties it does not describe, so a document
+// carrying "chainId" and an unrecognized "ChainID" (or "ADDRESS", "tokenID", …) validates: the
+// second is an unknown property. encoding/json's case-insensitive fallback would let it
+// overwrite the validated member — {"chain":"evm","chainId":"eip155:42161","ChainID":"eip155:1"}
+// would report eip155:1 — so a consumer would key and look up a token on a network the signed
+// document does not name. A wrong-case key alone must not fill a field either: with only
+// "ChainID" present the network is unspecified, and CheckChainIDs has to see it as missing.
+// Decoding into a map[string]json.RawMessage reads only the exact keys below; a typed decode,
+// even one whose values were discarded, would still run the fallback (see Satellite).
+//
+// Like encoding/json, it merges into the receiver: members absent from data keep their value,
+// and a literal null leaves the receiver unchanged.
+//
+// ProvenanceContract is a leaf type with no embedder in this module, so the method cannot be
+// promoted into a larger struct and change how that struct decodes.
+func (c *ProvenanceContract) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members == nil { // JSON null: a no-op, as for any struct.
+		return nil
+	}
+	// Decode into a copy and assign only on success, so a malformed member leaves the receiver
+	// unchanged.
+	out := *c
+	if err := decodeExactStrings(members, map[string]*string{
+		"chain":    &out.Chain,
+		"chainId":  &out.ChainID,
+		"standard": &out.Standard,
+		"address":  &out.Address,
+		"tokenId":  &out.TokenID,
+		"uri":      &out.URI,
+		"metaHash": &out.MetaHash,
+	}); err != nil {
+		return err
+	}
+	if raw, ok := members["seriesId"]; ok {
+		// A fresh pointer, not the receiver's: out shares it with *c until the assignment below.
+		var id *SeriesID
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return err
+		}
+		out.SeriesID = id
+	}
+	*c = out
+	return nil
+}
+
+// decodeExactStrings fills each string field from the member with exactly that key, leaving
+// fields whose key is absent untouched. JSON null decodes to "" as encoding/json would.
+func decodeExactStrings(members map[string]json.RawMessage, fields map[string]*string) error {
+	for key, field := range fields {
+		raw, ok := members[key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, field); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return nil
 }
 
 // SeriesID is a provenance series identifier: an integer when the contract numbers its
@@ -694,9 +832,36 @@ func (s SeriesID) MarshalJSON() ([]byte, error) {
 
 // ProvenanceDep is documentary only; players must not fetch at runtime.
 type ProvenanceDep struct {
-	Chain    string `json:"chain,omitempty"`
+	Chain string `json:"chain,omitempty"`
+	// ChainID is the CAIP-2 id of the dependency's network, as on [ProvenanceContract].
+	ChainID  string `json:"chainId,omitempty"`
 	Standard string `json:"standard,omitempty"`
 	URI      string `json:"uri,omitempty"`
+}
+
+// UnmarshalJSON decodes a ProvenanceDep by exact JSON key, for the reason given on
+// [ProvenanceContract.UnmarshalJSON]: a wrong-case "ChainID" must neither override nor stand in
+// for "chainId". It merges into the receiver as ProvenanceContract does. ProvenanceDep is a
+// leaf type with no embedder in this module.
+func (d *ProvenanceDep) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members == nil {
+		return nil
+	}
+	out := *d
+	if err := decodeExactStrings(members, map[string]*string{
+		"chain":    &out.Chain,
+		"chainId":  &out.ChainID,
+		"standard": &out.Standard,
+		"uri":      &out.URI,
+	}); err != nil {
+		return err
+	}
+	*d = out
+	return nil
 }
 
 // Signature is one entry in a v1.1+ signature chain (DP-1 §7.1.1).
