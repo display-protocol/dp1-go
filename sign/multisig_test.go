@@ -255,3 +255,41 @@ func TestGetVerifier_specAlgsWithoutEncodingFailClosed(t *testing.T) {
 		}
 	}
 }
+
+// A signature covers provenance.contract.chainId (DP-1 v1.2.0 §6): it is part of the signed
+// document, so nobody but the signer can state or change the network an item is on. The
+// second half is the hazard the Playlist doc comment warns about, made concrete — a build
+// that decodes into structs without the field and re-encodes produces different bytes, and
+// the signature no longer verifies. With the field on the struct, a round trip keeps it.
+func TestMultiSig_coversChainID(t *testing.T) {
+	t.Parallel()
+	_, priv, _ := ed25519.GenerateKey(nil)
+	const with = `{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161","address":"0xabc","tokenId":"0"}}}]}`
+	sig, err := SignMultiEd25519([]byte(with), priv, playlist.RoleCurator, "2026-12-09T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyMultiEd25519([]byte(with), sig); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"chainId changed": strings.Replace(with, "eip155:42161", "eip155:1", 1),
+		"chainId removed": strings.Replace(with, `"chainId":"eip155:42161",`, "", 1),
+	} {
+		if err := VerifyMultiEd25519([]byte(doc), sig); err == nil {
+			t.Errorf("%s: signature still verifies", name)
+		}
+	}
+
+	var p playlist.Playlist
+	if err := json.Unmarshal([]byte(with), &p); err != nil {
+		t.Fatal(err)
+	}
+	again, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyMultiEd25519(again, sig); err != nil {
+		t.Fatalf("decode and re-encode lost chainId: %v\n%s", err, again)
+	}
+}

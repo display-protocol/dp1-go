@@ -1,0 +1,136 @@
+package playlist
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestParseChainID(t *testing.T) {
+	t.Parallel()
+	ns, ref, err := ParseChainID("eip155:42161")
+	if err != nil || ns != "eip155" || ref != "42161" {
+		t.Fatalf("got %q %q %v", ns, ref, err)
+	}
+	if ns, ref, err = ParseChainID("tezos:NetXdQprcVkpaWU"); err != nil || ns != "tezos" || ref != "NetXdQprcVkpaWU" {
+		t.Fatalf("got %q %q %v", ns, ref, err)
+	}
+	for _, bad := range []string{"", "42161", "eip155:", ":1", "EIP155:1", "eip155:1:0xabc", "ab:1"} {
+		if _, _, err := ParseChainID(bad); err == nil {
+			t.Errorf("ParseChainID(%q) accepted", bad)
+		}
+	}
+}
+
+// The whole point of v1.2.0: a contract without chainId has no network, and in particular
+// not Ethereum mainnet. If Network ever starts defaulting, this fails.
+func TestNetwork_unspecifiedIsNeverMainnet(t *testing.T) {
+	t.Parallel()
+	legacy := &ProvenanceContract{Chain: ChainEVM, Address: "0xAbC", TokenID: "1"}
+	if id, ok := legacy.Network(); ok || id != "" {
+		t.Fatalf("legacy evm contract reported network %q, ok=%v", id, ok)
+	}
+	if key, ok := legacy.TokenKey(); ok || key != "" {
+		t.Fatalf("legacy evm contract produced a token key %q", key)
+	}
+	var none *ProvenanceContract
+	if _, ok := none.Network(); ok {
+		t.Fatal("nil contract reported a network")
+	}
+	if _, ok := none.TokenKey(); ok {
+		t.Fatal("nil contract produced a token key")
+	}
+}
+
+func TestTokenKey(t *testing.T) {
+	t.Parallel()
+	arb := &ProvenanceContract{Chain: ChainEVM, ChainID: "eip155:42161", Address: "0xAbCdEf", TokenID: "7"}
+	main := &ProvenanceContract{Chain: ChainEVM, ChainID: "eip155:1", Address: "0xabcdef", TokenID: "7"}
+	ka, ok := arb.TokenKey()
+	if !ok || ka != "eip155:42161:0xabcdef:7" {
+		t.Fatalf("got %q %v", ka, ok)
+	}
+	km, _ := main.TokenKey()
+	if ka == km {
+		t.Fatal("same address and token id on two networks share a key")
+	}
+	// Tezos addresses are case-sensitive and must survive as written.
+	tz := &ProvenanceContract{Chain: ChainTezos, ChainID: "tezos:NetXdQprcVkpaWU", Address: "KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton", TokenID: "152"}
+	if k, _ := tz.TokenKey(); k != "tezos:NetXdQprcVkpaWU:KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton:152" {
+		t.Fatalf("got %q", k)
+	}
+	for name, c := range map[string]*ProvenanceContract{
+		"no address": {Chain: ChainEVM, ChainID: "eip155:1", TokenID: "7"},
+		"no tokenId": {Chain: ChainEVM, ChainID: "eip155:1", Address: "0xabc"},
+	} {
+		if _, ok := c.TokenKey(); ok {
+			t.Errorf("%s: produced a key", name)
+		}
+	}
+}
+
+func TestCheckChainIDs(t *testing.T) {
+	t.Parallel()
+	evm := func(typ ProvenanceType, chainID string) PlaylistItem {
+		return PlaylistItem{Source: "https://a", Provenance: &ProvenanceBlock{
+			Type:     typ,
+			Contract: &ProvenanceContract{Chain: ChainEVM, ChainID: chainID, Address: "0xabc", TokenID: "1"},
+		}}
+	}
+	items := []PlaylistItem{
+		evm(ProvenanceOnChain, "eip155:8453"), // 0: conforming
+		evm(ProvenanceOnChain, ""),            // 1: finding
+		evm(ProvenanceSeriesRegistry, ""),     // 2: finding
+		evm(ProvenanceOffChainURI, ""),        // 3: not minted yet, RECOMMENDED only
+		{Source: "https://a", Provenance: &ProvenanceBlock{Type: ProvenanceOnChain, Contract: &ProvenanceContract{Chain: ChainTezos}}}, // 4: RECOMMENDED only
+		{Source: "https://a"}, // 5: no provenance
+		{Source: "https://a", Provenance: &ProvenanceBlock{Type: ProvenanceOffChainURI}}, // 6: no contract
+	}
+	items[2].ID = "item-2"
+
+	got, err := CheckChainIDs(&Playlist{DPVersion: "1.2.0", Items: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Index != 1 || got[1].Index != 2 || got[1].ItemID != "item-2" {
+		t.Fatalf("findings: %+v", got)
+	}
+	if !strings.Contains(got[0].Reason, "chainId") {
+		t.Fatalf("reason does not name the field: %q", got[0].Reason)
+	}
+
+	// The rule binds from 1.2.0: the same items under an earlier dpVersion are legacy, not wrong.
+	for _, v := range []string{"1.1.0", "1.0.0"} {
+		if got, err := CheckChainIDs(&Playlist{DPVersion: v, Items: items}); err != nil || got != nil {
+			t.Fatalf("dpVersion %s: %+v %v", v, got, err)
+		}
+	}
+	// And keeps binding in later minors.
+	if got, _ := CheckChainIDs(&Playlist{DPVersion: "1.3.0", Items: items}); len(got) != 2 {
+		t.Fatalf("dpVersion 1.3.0: %+v", got)
+	}
+	if _, err := CheckChainIDs(&Playlist{DPVersion: "one", Items: items}); err == nil {
+		t.Fatal("non-semver dpVersion accepted")
+	}
+}
+
+// chainId must survive decode and re-encode in both places it can appear. Before v1.2.0 these
+// structs had no field for it, so a service that decoded and re-encoded a playlist dropped it.
+func TestChainID_roundTrip(t *testing.T) {
+	t.Parallel()
+	const in = `{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161","address":"0xabc","tokenId":"0"},"dependencies":[{"chain":"tezos","chainId":"tezos:NetXdQprcVkpaWU","uri":"https://a"}]}`
+	var b ProvenanceBlock
+	if err := json.Unmarshal([]byte(in), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Contract.ChainID != "eip155:42161" || b.Dependencies[0].ChainID != "tezos:NetXdQprcVkpaWU" {
+		t.Fatalf("decoded %+v %+v", b.Contract, b.Dependencies)
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != in {
+		t.Fatalf("re-encoded\n got %s\nwant %s", out, in)
+	}
+}

@@ -5,6 +5,41 @@ compatibility; every break is listed here with the migration.
 
 ## Unreleased
 
+Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display-protocol/dp1/pull/70),
+[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `18fd05d`, the head of
+that pull request; it moves to the merge commit once dp1#70 lands.
+
+### Added (DP-1 v1.2.0: `chainId`)
+
+- `playlist.ProvenanceContract.ChainID` and `playlist.ProvenanceDep.ChainID`: the CAIP-2 id of
+  the network a contract is on (`eip155:8453`, `tezos:NetXdQprcVkpaWU`). `chain` was always a
+  family and never named a network. Source compatibility: both structs gain a field, so an
+  unkeyed composite literal of either no longer compiles; use field names.
+- `ProvenanceContract.Network()` returns the declared network and whether there is one. A
+  contract without `chainId` is unspecified and is never reported as Ethereum mainnet.
+- `ProvenanceContract.TokenKey()` returns `<chainId>:<address>:<tokenId>`, the identity §6
+  defines, and nothing when any part is missing.
+- `playlist.CheckChainIDs` reports items that break the producer rule: a document declaring
+  `dpVersion` 1.2.0 or later must carry `chainId` on every `evm` contract of type `onChain` or
+  `seriesRegistry`. The JSON Schema does not check this, so `ParseAndValidatePlaylist` accepts a
+  document this function flags.
+- `playlist.ParseChainID`, and the `ChainEVM` / `ChainTezos` / `ChainBitmark` / `ChainOther`
+  constants.
+
+### Changed (DP-1 v1.2.0)
+
+- Core playlists, playlist items and ref manifests are validated against the **v1.2.0** schemas.
+  Every document valid before is still valid. Newly refused: a `chainId` that is not CAIP-2, one
+  with no `chain` beside it, or one whose namespace disagrees with `chain`. No document written
+  before v1.2.0 carries the field.
+- **Decode and re-encode now keeps `chainId`.** Earlier versions had no field for it, so
+  `json.Marshal` of a decoded playlist dropped it and the result no longer matched its
+  signatures. Verification itself was never affected, because it reads the raw bytes. A service
+  that decodes with an earlier version and rejects unknown members refuses documents carrying
+  `chainId`, so such services upgrade before producers start writing it.
+- The v1.1.0 core schemas remain embedded next to v1.2.0: the channels extension still
+  references the v1.1.0 Ref Manifest `Entity`.
+
 ### Changed
 
 - **Wire bytes:** `playlist.SeriesID` marshals as a JSON integer when its value is at most

@@ -74,6 +74,29 @@ if err != nil { /* ... */ }
 _ = dp1.WarnMajorMismatch(v, 1) // optional: warn if document major ≠ player major
 ```
 
+### Contract network (DP-1 §6, v1.2.0)
+
+`provenance.contract.chain` is a family (`evm`, `tezos`, …) and names no network. The network is `chainId`, a CAIP-2 id such as `eip155:8453`. A contract without one has an **unspecified** network; it is never Ethereum mainnet.
+
+```go
+c := item.Provenance.Contract
+
+if chainID, ok := c.Network(); ok {
+    // the document names the network
+} else {
+    // unspecified: do not assume eip155:1. A legacy lookup there is allowed,
+    // but its result is unverified and must not be stored as the item's network.
+}
+
+key, ok := c.TokenKey() // "<chainId>:<address>:<tokenId>"; false without all three
+
+// Producer rule: dpVersion >= 1.2.0 requires chainId on every evm onChain /
+// seriesRegistry contract. The schema cannot check it, so call this before signing.
+findings, err := playlist.CheckChainIDs(&p)
+```
+
+`playlist.ParseChainID` splits a CAIP-2 id into namespace and reference. The schema checks that `chainId` agrees with `chain` (`eip155:*` with `evm`, `tezos:*` with `tezos`).
+
 ### Signing (`github.com/display-protocol/dp1-go/sign`)
 
 The `sign` package implements DP-1 §7.1 signing: strip signature fields → JCS (RFC 8785) → append LF → SHA-256. All algorithms sign the same 32-byte digest. Supports Ed25519 (`did:key`) and Ethereum EIP-191 (`did:pkh`).
@@ -188,9 +211,11 @@ Scheduling helpers for the playlists extension live in `displayat` (`Parse`, `Co
 
 The embedded schemas are byte copies of the spec repo at the commit pinned in `internal/schema/dp1-commit.txt`; `scripts/check-schema-sync.sh <dp1-checkout>` checks them and CI runs it on every schema change.
 
-Normative JSON Schemas are embedded from the spec repo under `internal/schema/` (core v1.1.0 + extensions, including `extensions/playlists/schema.json` with the optional item-level overlay `$defs/PlaylistItemExtension` — `note`, `displayAt`, `inlineManifest` — and `playlist_with_extension.json` / `playlist_item_with_extension.json`, which both reference that single overlay so whole-playlist and single-item validation cannot drift).
+Normative JSON Schemas are embedded from the spec repo under `internal/schema/` (core v1.2.0 + extensions, including `extensions/playlists/schema.json` with the optional item-level overlay `$defs/PlaylistItemExtension` — `note`, `displayAt`, `inlineManifest` — and `playlist_with_extension.json` / `playlist_item_with_extension.json`, which both reference that single overlay so whole-playlist and single-item validation cannot drift).
 
 `extensions/content-rating/` is a **draft** overlay (`$id` … `/v0.1.0/`), embedded byte-for-byte from the spec repo's `extensions/content-rating/` (merged in [display-protocol/dp1#52](https://github.com/display-protocol/dp1/pull/52)); as a draft extension its shape may still change with a version bump. Its four composed files (`playlist_with_extension.json`, `playlist_item_with_extension.json`, and the `_with_playlists_extension` pair) resolve to the same `$defs/PlaylistItemExtension` — the item files `$ref` it directly, the playlist files reach it through `schema.json`'s `items` array — on the same no-drift rule as playlists.
+
+Core documents are validated against the v1.2.0 schema whatever `dpVersion` they declare; a minor version is additive, so it accepts every v1.1.0 document. The v1.1.0 core schemas stay embedded because the channels extension still references the v1.1.0 Ref Manifest `Entity`.
 
 ## Testing
 

@@ -34,7 +34,7 @@ func TestPlaylist_JSONRoundTrip(t *testing.T) {
 				Provenance: &ProvenanceBlock{
 					Type: ProvenanceOnChain,
 					Contract: &ProvenanceContract{
-						Chain: "evm", Standard: "erc721", Address: "0xabc",
+						Chain: ChainEVM, ChainID: "eip155:8453", Standard: "erc721", Address: "0xabc",
 					},
 				},
 			},

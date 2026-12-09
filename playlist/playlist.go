@@ -455,9 +455,24 @@ type ProvenanceBlock struct {
 	Dependencies []ProvenanceDep     `json:"dependencies,omitempty"`
 }
 
+// Chain families (DP-1 §6). A family says how to read Address and Standard; it names no
+// network. In particular ChainEVM never means Ethereum mainnet — the network is ChainID.
+const (
+	ChainEVM     = "evm"
+	ChainTezos   = "tezos"
+	ChainBitmark = "bitmark"
+	ChainOther   = "other"
+)
+
 // ProvenanceContract is contract-specific provenance data.
 type ProvenanceContract struct {
-	Chain    string    `json:"chain,omitempty"`
+	// Chain is the family (one of the Chain* constants), not a network.
+	Chain string `json:"chain,omitempty"`
+	// ChainID is the CAIP-2 id of the network the contract is on ("eip155:8453",
+	// "tezos:NetXdQprcVkpaWU"), added in DP-1 v1.2.0 (§6 "Network"). Empty means the document
+	// does not say: the network is unspecified, and must not be read as Ethereum mainnet. Read
+	// it through [ProvenanceContract.Network], which makes that case explicit.
+	ChainID  string    `json:"chainId,omitempty"`
 	Standard string    `json:"standard,omitempty"`
 	Address  string    `json:"address,omitempty"`
 	SeriesID *SeriesID `json:"seriesId,omitempty"`
@@ -694,7 +709,9 @@ func (s SeriesID) MarshalJSON() ([]byte, error) {
 
 // ProvenanceDep is documentary only; players must not fetch at runtime.
 type ProvenanceDep struct {
-	Chain    string `json:"chain,omitempty"`
+	Chain string `json:"chain,omitempty"`
+	// ChainID is the CAIP-2 id of the dependency's network, as on [ProvenanceContract].
+	ChainID  string `json:"chainId,omitempty"`
 	Standard string `json:"standard,omitempty"`
 	URI      string `json:"uri,omitempty"`
 }
