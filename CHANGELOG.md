@@ -6,7 +6,7 @@ compatibility; every break is listed here with the migration.
 ## Unreleased
 
 Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display-protocol/dp1/pull/70),
-[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `18fd05d`, the head of
+[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `4a2eb89`, the head of
 that pull request; it moves to the merge commit once dp1#70 lands.
 
 ### Added (DP-1 v1.2.0: `chainId`)
@@ -30,7 +30,8 @@ that pull request; it moves to the merge commit once dp1#70 lands.
 
 - Core playlists, playlist items and ref manifests are validated against the **v1.2.0** schemas.
   Every document valid before is still valid. Newly refused: a `chainId` that is not CAIP-2, one
-  with no `chain` beside it, or one whose namespace disagrees with `chain`. No document written
+  with no `chain` beside it, one whose namespace disagrees with `chain`, or any `chainId` under
+  `chain: "bitmark"`. No document written
   before v1.2.0 carries the field.
 - **Decode and re-encode now keeps `chainId`.** Earlier versions had no field for it, so
   `json.Marshal` of a decoded playlist dropped it and the result no longer matched its

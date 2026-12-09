@@ -95,7 +95,7 @@ key, ok := c.TokenKey() // "<chainId>:<address>:<tokenId>"; false without all th
 findings, err := playlist.CheckChainIDs(&p)
 ```
 
-`playlist.ParseChainID` splits a CAIP-2 id into namespace and reference. The schema checks that `chainId` agrees with `chain` (`eip155:*` with `evm`, `tezos:*` with `tezos`).
+`playlist.ParseChainID` splits a CAIP-2 id into namespace and reference. The schema checks that `chainId` agrees with `chain` (`eip155:*` with `evm`, `tezos:*` with `tezos`, none with `bitmark`).
 
 ### Signing (`github.com/display-protocol/dp1-go/sign`)
 

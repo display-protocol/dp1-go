@@ -287,6 +287,8 @@ func TestPlaylistWithPlaylistsExtension_validationFailures(t *testing.T) {
 		{"chainId_tezos_under_other", chainIDDoc(`{"chain":"other","chainId":"tezos:NetXdQprcVkpaWU"}`)},
 		{"chainId_evm_reference_not_decimal", chainIDDoc(`{"chain":"evm","chainId":"eip155:arbitrum"}`)},
 		{"chainId_tezos_alias", chainIDDoc(`{"chain":"tezos","chainId":"tezos:mainnet"}`)},
+		{"chainId_under_bitmark", chainIDDoc(`{"chain":"bitmark","chainId":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}`)},
+		{"chainId_dependency_under_bitmark", fmt.Sprintf(`{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1"},"dependencies":[{"chain":"bitmark","chainId":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp","uri":"https://a"}]}}],%s}`, playlistSigBlock)},
 		{"chainId_dependency_disagrees", fmt.Sprintf(`{"dpVersion":"1.2.0","title":"x","items":[{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1"},"dependencies":[{"chain":"tezos","chainId":"eip155:1","uri":"https://a"}]}}],%s}`, playlistSigBlock)},
 	}
 	for _, tc := range cases {
