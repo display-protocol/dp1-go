@@ -290,3 +290,36 @@ func TestProvenance_exactKeysInEnclosingObjects(t *testing.T) {
 		t.Fatalf("case-variant Provenance alone filled the field: %+v %v", only.Provenance, err)
 	}
 }
+
+// The exact-key decoders still fail on a wrong JSON type under an exact key, as encoding/json
+// would, and leave the receiver untouched when they do.
+func TestProvenance_decodeErrors(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]string{
+		"block not object":         `[]`,
+		"type wrong type":          `{"type":1}`,
+		"contract wrong type":      `{"contract":"x"}`,
+		"contract member":          `{"contract":{"address":1}}`,
+		"dependencies wrong type":  `{"dependencies":{}}`,
+		"dependency member":        `{"dependencies":[{"uri":1}]}`,
+		"dependency not object":    `{"dependencies":[1]}`,
+		"contract seriesId":        `{"contract":{"seriesId":"1x"}}`,
+		"contract seriesId object": `{"contract":{"seriesId":{}}}`,
+	} {
+		b := ProvenanceBlock{Type: ProvenanceOnChain, Contract: &ProvenanceContract{ChainID: "eip155:1"}}
+		if err := json.Unmarshal([]byte(in), &b); err == nil {
+			t.Errorf("%s: decoded", name)
+		}
+		if b.Type != ProvenanceOnChain || b.Contract == nil || b.Contract.ChainID != "eip155:1" {
+			t.Errorf("%s: receiver changed on error: %+v", name, b)
+		}
+	}
+	var c ProvenanceContract
+	if err := c.UnmarshalJSON([]byte(`[]`)); err == nil {
+		t.Error("contract from an array decoded")
+	}
+	var d ProvenanceDep
+	if err := d.UnmarshalJSON([]byte(`"x"`)); err == nil {
+		t.Error("dependency from a string decoded")
+	}
+}
