@@ -6,8 +6,8 @@ compatibility; every break is listed here with the migration.
 ## v0.10.0 — 2026-12-09
 
 Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display-protocol/dp1/pull/70),
-[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `479e07b`, the merge of
-dp1#70. Minor: new exported fields and helpers, and validation now refuses a malformed `chainId`.
+[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `ed10033`, the dp1
+[v1.2.0](https://github.com/display-protocol/dp1/releases/tag/v1.2.0) release. Minor: new exported fields and helpers, and validation now refuses a malformed `chainId`.
 
 ### Added (DP-1 v1.2.0: `chainId`)
 
