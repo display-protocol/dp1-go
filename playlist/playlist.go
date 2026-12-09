@@ -507,7 +507,10 @@ func (b *ProvenanceBlock) UnmarshalJSON(data []byte) error {
 		out.Contract = c
 	}
 	if raw, ok := members["dependencies"]; ok {
-		var deps []ProvenanceDep
+		// Seed from a copy of the receiver's elements: encoding/json decodes array elements into
+		// the existing backing array, so each ProvenanceDep merges as it would without this method.
+		// A separate array keeps *b untouched if the decode fails. null clears; [] empties.
+		deps := append([]ProvenanceDep(nil), out.Dependencies...)
 		if err := json.Unmarshal(raw, &deps); err != nil {
 			return fmt.Errorf("dependencies: %w", err)
 		}

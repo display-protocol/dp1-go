@@ -246,6 +246,25 @@ func TestProvenance_decodeMergesIntoReceiver(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"contract":null}`), &b); err != nil || b.Contract != nil {
 		t.Fatalf("contract null did not clear: %+v %v", b, err)
 	}
+	// Dependencies merge element by element, as encoding/json merges into an existing slice.
+	b = ProvenanceBlock{Type: ProvenanceOnChain, Dependencies: []ProvenanceDep{{Chain: ChainEVM, ChainID: "eip155:8453", Standard: "erc721"}}}
+	heldDeps := b.Dependencies
+	if err := json.Unmarshal([]byte(`{"dependencies":[{"uri":"https://new"}]}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Dependencies[0]; len(b.Dependencies) != 1 || got.Chain != ChainEVM || got.ChainID != "eip155:8453" || got.Standard != "erc721" || got.URI != "https://new" {
+		t.Fatalf("partial dependency update lost members: %+v", b.Dependencies)
+	}
+	if heldDeps[0].URI != "" {
+		t.Fatalf("decode wrote through the receiver's backing array: %+v", heldDeps)
+	}
+	if err := json.Unmarshal([]byte(`{"dependencies":[]}`), &b); err != nil || b.Dependencies == nil || len(b.Dependencies) != 0 {
+		t.Fatalf("empty array: %#v %v", b.Dependencies, err)
+	}
+	b.Dependencies = []ProvenanceDep{{Chain: ChainEVM}}
+	if err := json.Unmarshal([]byte(`{"dependencies":null}`), &b); err != nil || b.Dependencies != nil {
+		t.Fatalf("null did not clear dependencies: %#v %v", b.Dependencies, err)
+	}
 }
 
 // The enclosing objects are read by exact key too: a case-variant "Contract" or "Provenance"
