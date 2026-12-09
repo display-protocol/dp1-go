@@ -134,3 +134,62 @@ func TestChainID_roundTrip(t *testing.T) {
 		t.Fatalf("re-encoded\n got %s\nwant %s", out, in)
 	}
 }
+
+// encoding/json matches keys case-insensitively, but the schema treats "ChainID" as an unknown
+// property. A case variant must neither override the validated member nor stand in for a
+// missing one, or a consumer keys the token on a network the document does not name.
+func TestProvenance_exactKeys(t *testing.T) {
+	t.Parallel()
+	var c ProvenanceContract
+	if err := json.Unmarshal([]byte(`{"chain":"evm","chainId":"eip155:42161","ChainID":"eip155:1","ADDRESS":"0xdead","address":"0xabc","TokenId":"9","tokenId":"0"}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := c.Network(); id != "eip155:42161" || c.Address != "0xabc" || c.TokenID != "0" {
+		t.Fatalf("case variant overrode a member: %+v", c)
+	}
+
+	// Only the wrong-case key: the network is unspecified, and the producer rule sees it missing.
+	var only ProvenanceContract
+	if err := json.Unmarshal([]byte(`{"chain":"evm","ChainID":"eip155:1","address":"0xabc","tokenId":"0"}`), &only); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := only.Network(); ok {
+		t.Fatalf("wrong-case ChainID filled the network: %+v", only)
+	}
+	p := &Playlist{DPVersion: "1.2.0", Items: []PlaylistItem{{Source: "https://a", Provenance: &ProvenanceBlock{Type: ProvenanceOnChain, Contract: &only}}}}
+	if got, _ := CheckChainIDs(p); len(got) != 1 {
+		t.Fatalf("CheckChainIDs missed a contract with only ChainID: %+v", got)
+	}
+
+	// A wrong-case key of the wrong type is an unknown property; it must not fail the decode.
+	if err := json.Unmarshal([]byte(`{"chain":"evm","chainId":"eip155:1","ChainId":5,"SeriesID":"x"}`), &c); err != nil {
+		t.Fatalf("unknown wrong-case member failed the decode: %v", err)
+	}
+	if c.ChainID != "eip155:1" || c.SeriesID != nil || c.Address != "" {
+		t.Fatalf("decode did not reset the receiver: %+v", c)
+	}
+
+	var d ProvenanceDep
+	if err := json.Unmarshal([]byte(`{"chain":"evm","chainId":"eip155:8453","ChainID":"eip155:1","uri":"https://a"}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.ChainID != "eip155:8453" {
+		t.Fatalf("dependency case variant overrode chainId: %+v", d)
+	}
+	var donly ProvenanceDep
+	if err := json.Unmarshal([]byte(`{"chain":"evm","CHAINID":"eip155:1"}`), &donly); err != nil || donly.ChainID != "" {
+		t.Fatalf("dependency wrong-case key filled chainId: %+v %v", donly, err)
+	}
+
+	// The exact members still decode, seriesId in both its wire forms.
+	for in, want := range map[string]string{`{"seriesId":7}`: "7", `{"seriesId":"18446744073709551616"}`: "18446744073709551616"} {
+		var s ProvenanceContract
+		if err := json.Unmarshal([]byte(in), &s); err != nil || s.SeriesID == nil || string(*s.SeriesID) != want {
+			t.Fatalf("%s: %+v %v", in, s.SeriesID, err)
+		}
+	}
+	// A wrong JSON type under an exact key is still an error, as before.
+	if err := json.Unmarshal([]byte(`{"chainId":1}`), &c); err == nil {
+		t.Fatal("numeric chainId decoded")
+	}
+}

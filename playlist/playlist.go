@@ -481,6 +481,62 @@ type ProvenanceContract struct {
 	MetaHash string    `json:"metaHash,omitempty"`
 }
 
+// UnmarshalJSON decodes a ProvenanceContract taking every member by its exact JSON key, the
+// same way [playlists.Satellite] does, instead of through encoding/json's field matching.
+//
+// The core schema's contract object permits properties it does not describe, so a document
+// carrying "chainId" and an unrecognized "ChainID" (or "ADDRESS", "tokenID", …) validates: the
+// second is an unknown property. encoding/json's case-insensitive fallback would let it
+// overwrite the validated member — {"chain":"evm","chainId":"eip155:42161","ChainID":"eip155:1"}
+// would report eip155:1 — so a consumer would key and look up a token on a network the signed
+// document does not name. A wrong-case key alone must not fill a field either: with only
+// "ChainID" present the network is unspecified, and CheckChainIDs has to see it as missing.
+// Decoding into a map[string]json.RawMessage reads only the exact keys below; a typed decode,
+// even one whose values were discarded, would still run the fallback (see Satellite).
+//
+// ProvenanceContract is a leaf type with no embedder in this module, so the method cannot be
+// promoted into a larger struct and change how that struct decodes.
+func (c *ProvenanceContract) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	out := ProvenanceContract{}
+	if err := decodeExactStrings(members, map[string]*string{
+		"chain":    &out.Chain,
+		"chainId":  &out.ChainID,
+		"standard": &out.Standard,
+		"address":  &out.Address,
+		"tokenId":  &out.TokenID,
+		"uri":      &out.URI,
+		"metaHash": &out.MetaHash,
+	}); err != nil {
+		return err
+	}
+	if raw, ok := members["seriesId"]; ok {
+		if err := json.Unmarshal(raw, &out.SeriesID); err != nil {
+			return err
+		}
+	}
+	*c = out
+	return nil
+}
+
+// decodeExactStrings fills each string field from the member with exactly that key, leaving
+// fields whose key is absent untouched. JSON null decodes to "" as encoding/json would.
+func decodeExactStrings(members map[string]json.RawMessage, fields map[string]*string) error {
+	for key, field := range fields {
+		raw, ok := members[key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, field); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return nil
+}
+
 // SeriesID is a provenance series identifier: an integer when the contract numbers its
 // series with small values, or a decimal string when the identifier is too large for a
 // JSON number to hold exactly (the same reason TokenID is a plain string) — the schema's
@@ -714,6 +770,27 @@ type ProvenanceDep struct {
 	ChainID  string `json:"chainId,omitempty"`
 	Standard string `json:"standard,omitempty"`
 	URI      string `json:"uri,omitempty"`
+}
+
+// UnmarshalJSON decodes a ProvenanceDep by exact JSON key, for the reason given on
+// [ProvenanceContract.UnmarshalJSON]: a wrong-case "ChainID" must neither override nor stand in
+// for "chainId". ProvenanceDep is a leaf type with no embedder in this module.
+func (d *ProvenanceDep) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	out := ProvenanceDep{}
+	if err := decodeExactStrings(members, map[string]*string{
+		"chain":    &out.Chain,
+		"chainId":  &out.ChainID,
+		"standard": &out.Standard,
+		"uri":      &out.URI,
+	}); err != nil {
+		return err
+	}
+	*d = out
+	return nil
 }
 
 // Signature is one entry in a v1.1+ signature chain (DP-1 §7.1.1).
