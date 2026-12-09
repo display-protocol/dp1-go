@@ -3,11 +3,11 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
-## Unreleased
+## v0.10.0 — 2026-12-09
 
 Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display-protocol/dp1/pull/70),
-[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `4a2eb89`, the head of
-that pull request; it moves to the merge commit once dp1#70 lands.
+[dp1#69](https://github.com/display-protocol/dp1/issues/69)). Schema pin: `479e07b`, the merge of
+dp1#70. Minor: new exported fields and helpers, and validation now refuses a malformed `chainId`.
 
 ### Added (DP-1 v1.2.0: `chainId`)
 
@@ -40,6 +40,8 @@ that pull request; it moves to the merge commit once dp1#70 lands.
   `chainId`, so such services upgrade before producers start writing it.
 - The v1.1.0 core schemas remain embedded next to v1.2.0: the channels extension still
   references the v1.1.0 Ref Manifest `Entity`.
+
+## v0.9.0 — 2026-11-26
 
 ### Changed
 
