@@ -162,11 +162,12 @@ func TestProvenance_exactKeys(t *testing.T) {
 	}
 
 	// A wrong-case key of the wrong type is an unknown property; it must not fail the decode.
-	if err := json.Unmarshal([]byte(`{"chain":"evm","chainId":"eip155:1","ChainId":5,"SeriesID":"x"}`), &c); err != nil {
+	var w ProvenanceContract
+	if err := json.Unmarshal([]byte(`{"chain":"evm","chainId":"eip155:1","ChainId":5,"SeriesID":"x"}`), &w); err != nil {
 		t.Fatalf("unknown wrong-case member failed the decode: %v", err)
 	}
-	if c.ChainID != "eip155:1" || c.SeriesID != nil || c.Address != "" {
-		t.Fatalf("decode did not reset the receiver: %+v", c)
+	if w.ChainID != "eip155:1" || w.SeriesID != nil {
+		t.Fatalf("wrong-case member reached a field: %+v", w)
 	}
 
 	var d ProvenanceDep
@@ -191,5 +192,82 @@ func TestProvenance_exactKeys(t *testing.T) {
 	// A wrong JSON type under an exact key is still an error, as before.
 	if err := json.Unmarshal([]byte(`{"chainId":1}`), &c); err == nil {
 		t.Fatal("numeric chainId decoded")
+	}
+}
+
+// encoding/json merges into the receiver: absent members keep their value and a literal null is
+// a no-op. The exact-key decoders must keep that, or a partial update silently drops the
+// token's identity.
+func TestProvenance_decodeMergesIntoReceiver(t *testing.T) {
+	t.Parallel()
+	seed := func() ProvenanceContract {
+		id := SeriesID("3")
+		return ProvenanceContract{Chain: ChainEVM, ChainID: "eip155:8453", Address: "0xabc", TokenID: "7", SeriesID: &id}
+	}
+	c := seed()
+	if err := json.Unmarshal([]byte(`{"uri":"https://new"}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	want := seed()
+	want.URI = "https://new"
+	if c.Chain != want.Chain || c.ChainID != want.ChainID || c.Address != want.Address || c.TokenID != want.TokenID || c.URI != want.URI || *c.SeriesID != "3" {
+		t.Fatalf("partial decode lost members: %+v", c)
+	}
+	c = seed()
+	if err := json.Unmarshal([]byte(`null`), &c); err != nil || c.ChainID != "eip155:8453" || c.TokenID != "7" {
+		t.Fatalf("null changed the contract: %+v %v", c, err)
+	}
+	// A replaced seriesId must not write through the pointer the old value still holds.
+	c = seed()
+	old := c.SeriesID
+	if err := json.Unmarshal([]byte(`{"seriesId":9}`), &c); err != nil || *c.SeriesID != "9" || *old != "3" {
+		t.Fatalf("seriesId update: new %v old %v err %v", *c.SeriesID, *old, err)
+	}
+
+	d := ProvenanceDep{Chain: ChainEVM, ChainID: "eip155:1", Standard: "erc721"}
+	if err := json.Unmarshal([]byte(`{"uri":"https://a"}`), &d); err != nil || d.Chain != ChainEVM || d.ChainID != "eip155:1" || d.Standard != "erc721" || d.URI != "https://a" {
+		t.Fatalf("partial dependency decode: %+v %v", d, err)
+	}
+	if err := json.Unmarshal([]byte(`null`), &d); err != nil || d.ChainID != "eip155:1" {
+		t.Fatalf("null changed the dependency: %+v %v", d, err)
+	}
+
+	b := ProvenanceBlock{Type: ProvenanceOnChain, Contract: &ProvenanceContract{Chain: ChainEVM, ChainID: "eip155:10", TokenID: "1"}}
+	held := b.Contract
+	if err := json.Unmarshal([]byte(`{"contract":{"address":"0xabc"}}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Type != ProvenanceOnChain || b.Contract.ChainID != "eip155:10" || b.Contract.Address != "0xabc" || held.Address != "" {
+		t.Fatalf("block merge: %+v contract %+v held %+v", b, b.Contract, held)
+	}
+	if err := json.Unmarshal([]byte(`null`), &b); err != nil || b.Contract == nil {
+		t.Fatalf("null changed the block: %+v %v", b, err)
+	}
+	if err := json.Unmarshal([]byte(`{"contract":null}`), &b); err != nil || b.Contract != nil {
+		t.Fatalf("contract null did not clear: %+v %v", b, err)
+	}
+}
+
+// The enclosing objects are read by exact key too: a case-variant "Contract" or "Provenance"
+// must not replace the member the schema validated before the leaf decoder ever runs.
+func TestProvenance_exactKeysInEnclosingObjects(t *testing.T) {
+	t.Parallel()
+	var b ProvenanceBlock
+	if err := json.Unmarshal([]byte(`{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161"},"Contract":{"chain":"evm","chainId":"eip155:1"},"Dependencies":[{"chain":"evm","chainId":"eip155:1"}],"TYPE":"offChainURI"}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := b.Contract.Network(); id != "eip155:42161" || b.Dependencies != nil || b.Type != ProvenanceOnChain {
+		t.Fatalf("case variant replaced a provenance member: %+v %+v", b, b.Contract)
+	}
+	var it PlaylistItem
+	if err := json.Unmarshal([]byte(`{"source":"https://a","provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:42161"}},"Provenance":{"type":"onChain","contract":{"chain":"evm","chainId":"eip155:1"}}}`), &it); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := it.Provenance.Contract.Network(); id != "eip155:42161" {
+		t.Fatalf("case-variant Provenance replaced the item's provenance: %s", id)
+	}
+	var only PlaylistItem
+	if err := json.Unmarshal([]byte(`{"source":"https://a","Provenance":{"type":"onChain","contract":{"chain":"evm"}}}`), &only); err != nil || only.Provenance != nil {
+		t.Fatalf("case-variant Provenance alone filled the field: %+v %v", only.Provenance, err)
 	}
 }

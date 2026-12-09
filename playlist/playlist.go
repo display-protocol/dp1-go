@@ -191,6 +191,8 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 		// Sinks for case-variant "Override" / "InlineManifest"; exact members are taken below.
 		Override       json.RawMessage `json:"override"`
 		InlineManifest json.RawMessage `json:"inlineManifest"`
+		// Sink for a case-variant "Provenance"; the exact member is decoded below.
+		Provenance json.RawMessage `json:"provenance"`
 	}{item: item(*it)}
 	if err := json.Unmarshal(data, &shadow); err != nil {
 		return err
@@ -224,6 +226,15 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 	// receiver-merge behavior of the default decoder; null clears it.
 	if raw, ok := members["display"]; ok {
 		if err := json.Unmarshal(raw, &it.Display); err != nil {
+			return err
+		}
+	}
+
+	// "provenance" too: an unknown "Provenance" member must not stand in for the validated one,
+	// or ProvenanceContract.Network and TokenKey would report a network the document does not
+	// name. Decoding into the existing pointer keeps receiver-merge; null clears it.
+	if raw, ok := members["provenance"]; ok {
+		if err := json.Unmarshal(raw, &it.Provenance); err != nil {
 			return err
 		}
 	}
@@ -464,6 +475,48 @@ const (
 	ChainOther   = "other"
 )
 
+// UnmarshalJSON takes "type", "contract" and "dependencies" by exact JSON key, so a
+// schema-unknown "Contract" or "Dependencies" member cannot replace the validated one before
+// [ProvenanceContract.UnmarshalJSON] ever sees it. Merges into the receiver; null is a no-op.
+// ProvenanceBlock is a leaf type with no embedder in this module.
+func (b *ProvenanceBlock) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members == nil {
+		return nil
+	}
+	out := *b
+	if raw, ok := members["type"]; ok {
+		if err := json.Unmarshal(raw, &out.Type); err != nil {
+			return fmt.Errorf("type: %w", err)
+		}
+	}
+	if raw, ok := members["contract"]; ok {
+		// Into a copy of the receiver's contract, so a partial update merges without writing
+		// through a pointer *b still holds.
+		var c *ProvenanceContract
+		if out.Contract != nil && string(raw) != "null" {
+			cp := *out.Contract
+			c = &cp
+		}
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return fmt.Errorf("contract: %w", err)
+		}
+		out.Contract = c
+	}
+	if raw, ok := members["dependencies"]; ok {
+		var deps []ProvenanceDep
+		if err := json.Unmarshal(raw, &deps); err != nil {
+			return fmt.Errorf("dependencies: %w", err)
+		}
+		out.Dependencies = deps
+	}
+	*b = out
+	return nil
+}
+
 // ProvenanceContract is contract-specific provenance data.
 type ProvenanceContract struct {
 	// Chain is the family (one of the Chain* constants), not a network.
@@ -494,6 +547,9 @@ type ProvenanceContract struct {
 // Decoding into a map[string]json.RawMessage reads only the exact keys below; a typed decode,
 // even one whose values were discarded, would still run the fallback (see Satellite).
 //
+// Like encoding/json, it merges into the receiver: members absent from data keep their value,
+// and a literal null leaves the receiver unchanged.
+//
 // ProvenanceContract is a leaf type with no embedder in this module, so the method cannot be
 // promoted into a larger struct and change how that struct decodes.
 func (c *ProvenanceContract) UnmarshalJSON(data []byte) error {
@@ -501,7 +557,12 @@ func (c *ProvenanceContract) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	out := ProvenanceContract{}
+	if members == nil { // JSON null: a no-op, as for any struct.
+		return nil
+	}
+	// Decode into a copy and assign only on success, so a malformed member leaves the receiver
+	// unchanged.
+	out := *c
 	if err := decodeExactStrings(members, map[string]*string{
 		"chain":    &out.Chain,
 		"chainId":  &out.ChainID,
@@ -514,9 +575,12 @@ func (c *ProvenanceContract) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw, ok := members["seriesId"]; ok {
-		if err := json.Unmarshal(raw, &out.SeriesID); err != nil {
+		// A fresh pointer, not the receiver's: out shares it with *c until the assignment below.
+		var id *SeriesID
+		if err := json.Unmarshal(raw, &id); err != nil {
 			return err
 		}
+		out.SeriesID = id
 	}
 	*c = out
 	return nil
@@ -774,13 +838,17 @@ type ProvenanceDep struct {
 
 // UnmarshalJSON decodes a ProvenanceDep by exact JSON key, for the reason given on
 // [ProvenanceContract.UnmarshalJSON]: a wrong-case "ChainID" must neither override nor stand in
-// for "chainId". ProvenanceDep is a leaf type with no embedder in this module.
+// for "chainId". It merges into the receiver as ProvenanceContract does. ProvenanceDep is a
+// leaf type with no embedder in this module.
 func (d *ProvenanceDep) UnmarshalJSON(data []byte) error {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	out := ProvenanceDep{}
+	if members == nil {
+		return nil
+	}
+	out := *d
 	if err := decodeExactStrings(members, map[string]*string{
 		"chain":    &out.Chain,
 		"chainId":  &out.ChainID,

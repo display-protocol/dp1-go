@@ -40,11 +40,16 @@ Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display
   `chainId`, so such services upgrade before producers start writing it.
 - The v1.1.0 core schemas remain embedded next to v1.2.0: the channels extension still
   references the v1.1.0 Ref Manifest `Entity`.
-- `ProvenanceContract` and `ProvenanceDep` decode every member by its exact JSON key. The schema
-  treats a case variant such as `ChainID` as an unknown property, but encoding/json's
-  case-insensitive matching let it overwrite `chainId` (or stand in for a missing one), so
-  `Network()` could report a network the document does not name. Both types gain an
-  `UnmarshalJSON` method; neither is embedded anywhere in this module.
+- Provenance is read by exact JSON key all the way down. The schema treats a case variant such
+  as `ChainID`, `Contract` or `Provenance` as an unknown property, but encoding/json's
+  case-insensitive matching let it replace the validated member (or stand in for a missing one),
+  so `Network()` could report a network the document does not name. `ProvenanceBlock`,
+  `ProvenanceContract` and `ProvenanceDep` gain an `UnmarshalJSON` method that reads exact keys
+  and, like encoding/json, merges into the receiver (absent members keep their value; `null` is
+  a no-op). `PlaylistItem` takes `provenance` by exact key, and the `ParseAndValidatePlaylist*`
+  entrypoints take the top-level `dpVersion` and `items` by exact key, so an unknown `DPVersion`
+  cannot change what `CheckChainIDs` applies. `Playlist` itself still has no `UnmarshalJSON`
+  (see `Playlist.Visibility`): pass `CheckChainIDs` a playlist from those entrypoints.
 
 ## v0.9.0 — 2026-11-26
 

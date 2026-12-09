@@ -82,6 +82,12 @@ var chainIDRequiredFrom = semver.MustParse("1.2.0")
 // document this function flags. A producer calls it before signing. A service that wants to
 // refuse non-conforming documents calls it after validation.
 //
+// Pass a playlist from one of the dp1.ParseAndValidatePlaylist* entrypoints. They read
+// dpVersion, items and every provenance member by exact JSON key, so the result reflects the
+// validated document. A plain json.Unmarshal into Playlist reads the top-level dpVersion and
+// items case-insensitively (see Playlist.Visibility for why Playlist has no UnmarshalJSON), so
+// an unknown "DPVersion" member could change the outcome.
+//
 // It returns nil for a document declaring an earlier dpVersion, where the rule does not bind,
 // and an error only when dpVersion is not a semantic version.
 func CheckChainIDs(p *Playlist) ([]ChainIDFinding, error) {
