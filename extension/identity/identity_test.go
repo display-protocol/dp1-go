@@ -42,9 +42,10 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 			t.Errorf("%s: got %+v", name, e)
 		}
 	}
-	// A reused receiver does not keep a key the new document does not carry.
-	e := Entity{Key: "stale", Ref: "stale"}
-	if err := json.Unmarshal([]byte(`{"name":"B"}`), &e); err != nil || e.Key != "" || e.Ref != "" {
+	// An absent member keeps the receiver's value, as with the default decoder; a case
+	// variant still does not replace it.
+	e := Entity{Key: "kept", Ref: "https://kept"}
+	if err := json.Unmarshal([]byte(`{"name":"B","Key":"did:key:zM"}`), &e); err != nil || e.Key != "kept" || e.Ref != "https://kept" || e.Name != "B" {
 		t.Fatalf("%+v %v", e, err)
 	}
 	for _, bad := range []string{`{"name":"A","key":5}`, `{"name":"A","ref":{"uri":"x"}}`, `{"name":5}`, `[]`} {

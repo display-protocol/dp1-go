@@ -139,7 +139,8 @@ type Link struct {
 // the field (the last case variant in document order wins), so the Key compared against a
 // profile could be one the schema never checked, and a Ref could appear where the schema's
 // ref-requires-key rule never applied. Taking both from a map, whose keys are literal,
-// keeps the decoded binding exactly the one the schema validated.
+// keeps the decoded binding exactly the one the schema validated. As with the default
+// decoder, a member the document does not carry leaves the receiver's field as it was.
 //
 // Entity is used as a named field everywhere (and refmanifest.Artist is an alias, not an
 // embedding); embedding it anonymously in another struct would promote this method and
@@ -159,7 +160,10 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	e.Key, e.Ref = "", ""
+	// An absent member keeps the receiver's value, as encoding/json does and as the other
+	// exact-key decoders in this module (PlaylistItem, DisplayPrefs, the provenance types)
+	// do: starting from zero would clear Key and Ref alone on a partial decode. The sinks
+	// above keep a case variant from touching them either way.
 	if raw, ok := members["key"]; ok {
 		if err := json.Unmarshal(raw, &e.Key); err != nil {
 			return err
