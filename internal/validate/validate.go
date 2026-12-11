@@ -23,6 +23,7 @@ const (
 	playlistItemSchemaURL                                        = playlistSchemaURL + "#/$defs/PlaylistItem"
 	playlistGroupSchemaURL                                       = "https://dp1.feralfile.com/schemas/v1.1.0/playlist-group.json"
 	refManifestSchemaURL                                         = "https://dp1.feralfile.com/schemas/v1.2.0/ref-manifest.json"
+	profileSchemaURL                                             = "https://dp1.feralfile.com/schemas/v1.2.0/profile.json"
 	channelsExtensionSchemaURL                                   = "https://dp1.feralfile.com/extensions/channels/v1.1.0/schema.json"
 	playlistsExtensionSchemaURL                                  = "https://dp1.feralfile.com/extensions/playlists/v0.2.0/schema.json"
 	playlistWithPlaylistsExtensionSchemaURL                      = "https://dp1.feralfile.com/extensions/playlists/v0.2.0/playlist_with_extension.json"
@@ -169,6 +170,13 @@ func PlaylistGroup(data []byte) error {
 // RefManifest validates a ref manifest JSON document.
 func RefManifest(data []byte) error {
 	return validateAgainst(refManifestSchemaURL, data)
+}
+
+// Profile validates a DP-1 Profile document (core v1.2.0 profile.json, profileVersion 0.1.0).
+// The schema covers shape only; the acceptance rules of profile.md §4.2 beyond condition 1
+// live in package profile.
+func Profile(data []byte) error {
+	return validateAgainst(profileSchemaURL, data)
 }
 
 // ChannelsExtension validates a channel extension document.

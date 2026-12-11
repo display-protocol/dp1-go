@@ -32,6 +32,7 @@ All entrypoints validate raw JSON against embedded JSON Schema (draft 2020-12), 
 | `ParseAndValidatePlaylistGroup` | Playlist-group (exhibition) |
 | `ParseAndValidateRefManifest` | Ref manifest |
 | `ParseAndValidateChannel` | **channels** extension document |
+| `ParseAndValidateProfile` | Profile (core v1.2.0 `profile.md`, draft) |
 
 ```go
 import "github.com/display-protocol/dp1-go"
@@ -54,10 +55,27 @@ p, err := dp1.ParseAndValidatePlaylistWithPlaylistsExtension(data)
 
 Dynamic playlist items (playlists extension `dynamicQuery`): hydrate `{{placeholders}}` with `playlist.HydrationParams`, fetch the indexer, map response rows, validate each item with core `PlaylistItem` plus the playlists-extension overlay (`note` / `displayAt` / `inlineManifest`), and append after static items (an invalid row is discarded and reported to `DynamicQueryFetchOptions.OnInvalidItem`, or logged when that is nil; the valid rows are kept) via `(*playlist.Playlist).ResolveDynamicQuery` (pass `*http.Client`, or `nil` for `http.DefaultClient`, and `*playlist.DynamicQueryFetchOptions` or `nil` for HTTPS-only + SSRF-safe defaults). Set `AllowInsecureHTTP` on the options value to allow `http://` and local addresses (for example `httptest`). The same fetch and decode path is available as `playlist.PlaylistItemsFromDynamicQuery(ctx, dq, params, client, opts)` when you only need `[]PlaylistItem`. Use `errors.Is(err, playlist.ErrDynamicQueryEndpointPolicy)` when the outbound URL fails policy checks.
 
+### Profiles (draft, DP-1 core `profile.md`)
+
+An Entity may point with `ref` to a signed, updatable Profile of the person it names; `ref` requires `key`. `Entity.ProfileRef()` returns the URI only when both are present (the channels extension still validates against the v1.1.0 Entity, which does not check `ref`). After fetching it, `profile.Accept` applies the acceptance rules of profile.md §4.2: schema, at least one verifying signature (`ed25519` `did:key`, `eip191` `did:pkh:eip155`), the profile's `entity.key` equal to the entry's `key`, and a signer that counts — the subject itself, or a publisher in `Options.TrustedPublishers`:
+
+```go
+if uri, ok := entry.ProfileRef(); ok {
+    raw := fetch(uri) // the SDK does no I/O
+    acc, err := profile.Accept(raw, entry, profile.Options{TrustedPublishers: trusted})
+    if err == nil {
+        // acc.Profile.Entity replaces the entry's descriptive members (§4.5);
+        // acc.Trust is profile.TrustSubject or profile.TrustPublisher.
+    } // errors.Is(err, profile.ErrNotAccepted): show the inline entry.
+}
+```
+
+Sign a profile with `sign.SignMulti` over the unsigned document, as for a playlist, with a `profile.Role*` role.
+
 ### Errors
 
 - `errors.Is(err, dp1.ErrValidation)` — JSON Schema validation failed (after mapping, playlist failures still wrap `ErrValidation`).
-- `errors.As` into `*dp1.CodedError` — stable `ErrorCode` for UI/telemetry (e.g. `dp1.CodePlaylistInvalid`; `dp1.CodeSigInvalid` is used by the `sign` package). Validation failures use codes such as `CodePlaylistInvalid`, `CodePlaylistGroupInvalid`, `CodeRefManifestInvalid`, `CodeChannelInvalid`.
+- `errors.As` into `*dp1.CodedError` — stable `ErrorCode` for UI/telemetry (e.g. `dp1.CodePlaylistInvalid`; `dp1.CodeSigInvalid` is used by the `sign` package). Validation failures use codes such as `CodePlaylistInvalid`, `CodePlaylistGroupInvalid`, `CodeRefManifestInvalid`, `CodeChannelInvalid`, `CodeProfileInvalid`.
 
 ```go
 var coded *dp1.CodedError

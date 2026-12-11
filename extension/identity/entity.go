@@ -32,6 +32,30 @@ type Entity struct {
 	Avatar      *Thumbnail  `json:"avatar,omitempty"`
 	Biographies []Biography `json:"biographies,omitempty"`
 	Links       []Link      `json:"links,omitempty"`
+	// Ref is the absolute URI of a signed, updatable Profile of this entity (DP-1 core
+	// profile.md, Ref Manifest refVersion 1.4.0). It is not hash-pinned like an item's ref:
+	// the profile carries its own signature, so it may change without re-signing the
+	// document that names this entity. The other members stay the offline fallback.
+	//
+	// An entity that carries Ref must carry Key, and a consumer must not follow Ref on an
+	// entry without one: the profile is bound to the subject's DID, never to its host
+	// (profile.md §4.1). The core v1.2.0 Entity schema enforces this, so it holds on every
+	// path that validates through it (ref manifests, and the playlists extension's curators
+	// and note.author). The channels extension still references the frozen v1.1.0 Entity,
+	// which does not declare ref, so a channel entity's Ref decodes here unchecked; use
+	// [Entity.ProfileRef] rather than reading Ref directly when deciding whether to fetch.
+	Ref string `json:"ref,omitempty"`
+}
+
+// ProfileRef returns the profile URI a consumer may follow for this entity, and false when
+// there is none to follow: Ref is empty, or Key is (profile.md §4.1 forbids following a ref
+// on an entry without a key, and documents validated against the channels extension's
+// v1.1.0 Entity can still carry one).
+func (e Entity) ProfileRef() (string, bool) {
+	if e.Ref == "" || e.Key == "" {
+		return "", false
+	}
+	return e.Ref, true
 }
 
 // Thumbnail is an image reference shared across every DP-1 place that names one (an
@@ -103,4 +127,48 @@ type Link struct {
 	// metadata.artists[] credits a work. A producer holding one joined credit line emits
 	// a single entry carrying it, as it would for a collaboration.
 	Authors []Entity `json:"authors,omitempty"`
+}
+
+// UnmarshalJSON reads "key" and "ref" by their exact JSON names; every other member
+// decodes as with the default decoder.
+//
+// The two are what binds an entity to a Profile (profile.md §4.1-§4.3): a consumer follows
+// Ref only beside a Key, and accepts the profile only when its entity.key equals this Key.
+// No Entity schema sets additionalProperties, so a document may also carry a "Key" or
+// "REF" member the schema sees only as unknown. encoding/json would fold such a member onto
+// the field (the last case variant in document order wins), so the Key compared against a
+// profile could be one the schema never checked, and a Ref could appear where the schema's
+// ref-requires-key rule never applied. Taking both from a map, whose keys are literal,
+// keeps the decoded binding exactly the one the schema validated.
+//
+// Entity is used as a named field everywhere (and refmanifest.Artist is an alias, not an
+// embedding); embedding it anonymously in another struct would promote this method and
+// skip the outer struct's own fields.
+func (e *Entity) UnmarshalJSON(data []byte) error {
+	type plain Entity // strips this method to avoid recursion
+	shadow := struct {
+		*plain
+		// Sinks: a case-variant key lands here, never in the typed fields; exact keys follow.
+		Key json.RawMessage `json:"key"`
+		Ref json.RawMessage `json:"ref"`
+	}{plain: (*plain)(e)}
+	if err := json.Unmarshal(data, &shadow); err != nil {
+		return err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	e.Key, e.Ref = "", ""
+	if raw, ok := members["key"]; ok {
+		if err := json.Unmarshal(raw, &e.Key); err != nil {
+			return err
+		}
+	}
+	if raw, ok := members["ref"]; ok {
+		if err := json.Unmarshal(raw, &e.Ref); err != nil {
+			return err
+		}
+	}
+	return nil
 }
