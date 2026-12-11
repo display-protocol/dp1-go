@@ -334,3 +334,78 @@ func TestProfile_UpdatedTime(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+// UpdatedTime accepts every RFC 3339 §5.6 form the schema's date-time format accepts, so a
+// profile that passes the schema never fails Accept on its own timestamp.
+func TestProfile_UpdatedTime_RFC3339Forms(t *testing.T) {
+	t.Parallel()
+	nextDay := time.Date(2017, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		in   string
+		want time.Time
+	}{
+		{"2026-12-10t00:00:00Z", time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)},
+		{"2026-12-10T00:00:00z", time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)},
+		{"2026-12-10t00:00:00z", time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)},
+		{"2026-12-10t07:00:00+07:00", time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)},
+		{"2026-12-10T00:00:00.5Z", time.Date(2026, 12, 10, 0, 0, 0, 5e8, time.UTC)},
+		{"2016-12-31T23:59:60Z", nextDay},
+		{"2016-12-31t23:59:60z", nextDay},
+		{"2016-12-31T23:59:60.25Z", nextDay.Add(250 * time.Millisecond)},
+		{"2017-01-01T06:59:60+07:00", nextDay}, // 23:59:60 UTC written in another offset
+	} {
+		p := Profile{Updated: tc.in}
+		got, err := p.UpdatedTime()
+		if err != nil || !got.Equal(tc.want) {
+			t.Errorf("%q: got %v, %v; want %v", tc.in, got, err, tc.want)
+		}
+		if err := validate.Profile(signedShape(tc.in)); err != nil {
+			t.Errorf("%q: schema refuses a form UpdatedTime accepts: %v", tc.in, err)
+		}
+	}
+	for _, bad := range []string{
+		"2016-12-31T12:30:60Z", // leap second only at 23:59 UTC
+		"2016-12-31T23:59:61Z",
+		"2026-12-10 00:00:00Z",
+		"2026-12-10",
+		"",
+	} {
+		if _, err := (&Profile{Updated: bad}).UpdatedTime(); err == nil {
+			t.Errorf("%q: expected error", bad)
+		}
+	}
+}
+
+// signedShape is a minimal schema-valid profile document carrying updated, for checking that
+// the schema and UpdatedTime agree on a timestamp form; it is not checked for signatures.
+func signedShape(updated string) []byte {
+	raw, _ := json.Marshal(map[string]any{
+		"profileVersion": Version,
+		"updated":        updated,
+		"entity":         map[string]any{"name": "A", "key": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"},
+		"signatures": []any{map[string]any{
+			"alg": "ed25519", "kid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+			"ts": ts, "payload_hash": "sha256:" + strings.Repeat("0", 64), "role": RoleSubject,
+			"sig": "AA",
+		}},
+	})
+	return raw
+}
+
+// A correctly self-signed profile whose updated uses lowercase separators or a leap second is
+// accepted; the signed bytes are not rewritten (the signature still verifies over them).
+func TestAccept_UpdatedLowercaseAndLeapSecond(t *testing.T) {
+	t.Parallel()
+	subject, did := ed25519Key(t)
+	entry := identity.Entity{Name: "x", Key: did}
+	for _, updated := range []string{"2026-12-10t00:00:00z", "2016-12-31T23:59:60Z"} {
+		raw := signed(t, did, updated, map[string]sign.Signer{RoleSubject: subject})
+		acc, err := Accept(raw, entry, Options{Now: fixedNow})
+		if err != nil {
+			t.Fatalf("%q: %v", updated, err)
+		}
+		if acc.Profile.Updated != updated {
+			t.Fatalf("Updated rewritten: %q", acc.Profile.Updated)
+		}
+	}
+}

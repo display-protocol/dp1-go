@@ -86,9 +86,45 @@ func (p *Profile) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// UpdatedTime parses Updated as RFC 3339.
+// UpdatedTime parses Updated as RFC 3339 (§5.6), accepting every form the schema's date-time
+// format accepts: [time.Parse] with [time.RFC3339] alone takes fewer. It refuses a lowercase
+// "t" separator or "z" offset, both of which RFC 3339 §5.6 allows, and a leap second (":60"),
+// which it reports as out of range. A profile carrying one would pass [ParseAndValidateProfile]
+// and then fail [Accept], so a valid, trusted profile would fall back to the inline Entity.
+//
+// Updated itself is never rewritten: it is inside the signed bytes. Only the copy handed to
+// the parser is normalised. A leap second is read as the first instant of the next minute
+// (23:59:60Z → 00:00:00Z the next day), as Go's time has no leap seconds; it is accepted only
+// where RFC 3339 allows one, at 23:59 UTC.
 func (p *Profile) UpdatedTime() (time.Time, error) {
-	return time.Parse(time.RFC3339, p.Updated)
+	return parseRFC3339(p.Updated)
+}
+
+func parseRFC3339(s string) (time.Time, error) {
+	b := []byte(s)
+	// "YYYY-MM-DDTHH:MM:SS" is fixed-width in RFC 3339, so the separator is byte 10 and the
+	// seconds are bytes 17–18; anything shorter is left for time.Parse to refuse.
+	if len(b) > 10 && b[10] == 't' {
+		b[10] = 'T'
+	}
+	if n := len(b); n > 0 && b[n-1] == 'z' {
+		b[n-1] = 'Z'
+	}
+	leap := len(b) >= 19 && string(b[17:19]) == "60"
+	if leap {
+		b[17], b[18] = '5', '9'
+	}
+	t, err := time.Parse(time.RFC3339, string(b))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if leap {
+		if u := t.UTC(); u.Hour() != 23 || u.Minute() != 59 {
+			return time.Time{}, fmt.Errorf("parsing time %q: leap second not at 23:59 UTC", s)
+		}
+		t = t.Add(time.Second)
+	}
+	return t, nil
 }
 
 // SameDID reports whether two DIDs name the same identity under profile.md §4.3: compared as
@@ -261,8 +297,9 @@ func Accept(raw []byte, entry identity.Entity, opts Options) (*Acceptance, error
 		return nil, ErrNoCountedSigner
 	}
 
-	// The schema's date-time format already held, so a parse failure here is not expected;
-	// it is still refused rather than treated as "not in the future".
+	// The schema's date-time format already held, and UpdatedTime accepts every form it does
+	// (lowercase separators, leap seconds), so a parse failure here is not expected; it is
+	// still refused rather than treated as "not in the future".
 	updated, err := p.UpdatedTime()
 	if err != nil {
 		return nil, fmt.Errorf("%w: updated: %w", ErrNotAccepted, err)
