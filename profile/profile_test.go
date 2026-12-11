@@ -311,6 +311,13 @@ func TestProfile_UnmarshalExactKeys(t *testing.T) {
 	if p.Entity.Key != "did:key:zAlice" || p.Entity.Name != "Alice" || p.ProfileVersion != "0.1.0" {
 		t.Fatalf("%+v", p)
 	}
+	// An absent member keeps the receiver's value; a present one replaces it.
+	if err := json.Unmarshal([]byte(`{"updated":"2026-12-11T00:00:00Z"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Updated != "2026-12-11T00:00:00Z" || p.Entity.Key != "did:key:zAlice" || p.ProfileVersion != "0.1.0" {
+		t.Fatalf("%+v", p)
+	}
 	if err := json.Unmarshal([]byte(`{"entity":5}`), &p); err == nil {
 		t.Fatal("expected type error")
 	}

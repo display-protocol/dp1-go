@@ -53,7 +53,9 @@ type Profile struct {
 	Signatures []playlist.Signature `json:"signatures"`
 }
 
-// UnmarshalJSON reads the four members by their exact JSON names.
+// UnmarshalJSON reads the four members by their exact JSON names. A member the document does
+// not carry leaves the receiver's field as it was, as with the default decoder and the other
+// exact-key decoders in this module (identity.Entity, PlaylistItem, refmanifest.Manifest).
 //
 // The profile schema does not set additionalProperties, so a document may carry an "Entity"
 // or "UPDATED" member the schema sees only as unknown. encoding/json would fold such a member
@@ -65,7 +67,7 @@ func (p *Profile) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &top); err != nil {
 		return err
 	}
-	var out Profile
+	out := *p // receiver-merge: start from what the receiver holds, not from zero
 	for name, dst := range map[string]any{
 		"profileVersion": &out.ProfileVersion,
 		"updated":        &out.Updated,
