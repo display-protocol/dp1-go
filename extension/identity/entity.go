@@ -130,7 +130,8 @@ type Link struct {
 }
 
 // UnmarshalJSON reads "key" and "ref" by their exact JSON names; every other member
-// decodes as with the default decoder.
+// decodes as with the default decoder. A "ref" that is not a JSON string is ignored rather
+// than failing the decode (see the comment at the ref branch below).
 //
 // The two are what binds an entity to a Profile (profile.md §4.1-§4.3): a consumer follows
 // Ref only beside a Key, and accepts the profile only when its entity.key equals this Key.
@@ -169,10 +170,25 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	if raw, ok := members["ref"]; ok {
+	// ref is taken only when it is a JSON string; any other value is treated as absent.
+	// Every core v1.2.0 Entity schema already refuses a non-string ref before decode, so
+	// this branch is reached only where no schema checked it: the channels extension still
+	// references the frozen v1.1.0 Entity, and dp1#68 (channel.md, registry 1.0.12) says a
+	// channel entity's ref is "accepted but not checked". Failing the decode there would
+	// make a channel that validated and verified unreadable over an optional pointer that
+	// could never be followed anyway (ProfileRef needs a string). key keeps strict typing:
+	// it was a string field before Ref existed, so a non-string key already failed decode.
+	if raw, ok := members["ref"]; ok && isJSONString(raw) {
 		if err := json.Unmarshal(raw, &e.Ref); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// isJSONString reports whether raw, a member value from a decoded object, is a JSON string.
+// json.RawMessage values taken from a map carry no leading whitespace, so the first byte
+// decides it.
+func isJSONString(raw json.RawMessage) bool {
+	return len(raw) > 0 && raw[0] == '"'
 }

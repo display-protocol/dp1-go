@@ -48,7 +48,20 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"name":"B","Key":"did:key:zM"}`), &e); err != nil || e.Key != "kept" || e.Ref != "https://kept" || e.Name != "B" {
 		t.Fatalf("%+v %v", e, err)
 	}
-	for _, bad := range []string{`{"name":"A","key":5}`, `{"name":"A","ref":{"uri":"x"}}`, `{"name":5}`, `[]`} {
+	// A ref that is not a string is ignored, not an error: only an unchecked (channel)
+	// entity can carry one, and it must not make the document unreadable. It counts as
+	// absent, so the receiver's Ref is kept as for a missing member.
+	for _, unusable := range []string{`{"name":"A","ref":{"uri":"x"}}`, `{"name":"A","ref":5}`, `{"name":"A","ref":true}`, `{"name":"A","ref":["x"]}`, `{"name":"A","ref":null}`} {
+		var fresh Entity
+		if err := json.Unmarshal([]byte(unusable), &fresh); err != nil || fresh.Ref != "" || fresh.Name != "A" {
+			t.Errorf("%s: got %+v %v", unusable, fresh, err)
+		}
+		kept := Entity{Ref: "https://kept"}
+		if err := json.Unmarshal([]byte(unusable), &kept); err != nil || kept.Ref != "https://kept" {
+			t.Errorf("%s: receiver ref not kept: %+v %v", unusable, kept, err)
+		}
+	}
+	for _, bad := range []string{`{"name":"A","key":5}`, `{"name":5}`, `[]`} {
 		if err := json.Unmarshal([]byte(bad), &e); err == nil {
 			t.Errorf("%s: expected error", bad)
 		}

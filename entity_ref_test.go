@@ -85,6 +85,49 @@ func TestChannelEntityRef_uncheckedButNotFollowedWithoutKey(t *testing.T) {
 	}
 }
 
+// A channel entity's ref is unchecked under the frozen v1.1.0 Entity, so a channel whose
+// curator or publisher carries a non-string ref still validates and verifies; it must also
+// still decode (as it did before Entity.Ref existed), with the unusable ref dropped.
+func TestChannelEntityRef_nonStringIgnored(t *testing.T) {
+	t.Parallel()
+	for name, ref := range map[string]any{
+		"object": map[string]any{"uri": profileURI},
+		"number": 42,
+		"bool":   true,
+		"array":  []any{profileURI},
+	} {
+		_, priv, _ := ed25519.GenerateKey(nil)
+		entity := map[string]any{"name": "Alice", "key": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH", "ref": ref}
+		ch := map[string]any{
+			"id":        "385f79b6-a45f-4c1c-8080-e93a192adccc",
+			"slug":      "chan",
+			"title":     "Ch",
+			"version":   "1.0.0",
+			"created":   "2025-06-01T12:00:00Z",
+			"playlists": []string{"https://feed.example/p.json"},
+			"curators":  []any{entity},
+			"publisher": entity,
+		}
+		body, _ := json.Marshal(ch)
+		sig, err := sign.SignMultiEd25519(body, priv, playlist.RoleFeed, "2025-06-01T12:00:00Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch["signatures"] = []playlist.Signature{sig}
+		signed, _ := json.Marshal(ch)
+		out, err := dp1.ParseAndValidateChannel(signed)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if out.Curators[0].Ref != "" || out.Curators[0].Name != "Alice" || out.Publisher == nil || out.Publisher.Ref != "" {
+			t.Fatalf("%s: curator %+v publisher %+v", name, out.Curators[0], out.Publisher)
+		}
+		if _, follow := out.Curators[0].ProfileRef(); follow {
+			t.Fatalf("%s: an unusable ref must not be followed", name)
+		}
+	}
+}
+
 func TestRefManifest_entityRefRequiresKey(t *testing.T) {
 	t.Parallel()
 	manifest := func(artist string) []byte {
