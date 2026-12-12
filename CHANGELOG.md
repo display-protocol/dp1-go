@@ -3,10 +3,11 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
-## Unreleased
+## v0.11.0 — 2026-12-12
 
-Implements the draft DP-1 **Profile** ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68),
-not yet merged). Schema pin: `2155949`, the head of dp1#68's `docs/entity-profile` branch. Additive.
+Implements the DP-1 **Profile** ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68),
+merged). Schema pin: `53284db`, the dp1#68 merge commit on dp1 `main`; the embedded schemas are
+byte-identical to the pre-squash branch head the pin held before. Additive.
 
 ### Added
 
