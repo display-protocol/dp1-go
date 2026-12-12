@@ -3,6 +3,26 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
+## Unreleased
+
+Implements the draft DP-1 **Profile** ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68),
+not yet merged). Schema pin: `2155949`, the head of dp1#68's `docs/entity-profile` branch. Additive.
+
+### Added
+
+- `identity.Entity.Ref` (Ref Manifest refVersion 1.4.0) and `Entity.ProfileRef()`, which returns it only beside a `key`.
+  The core v1.2.0 Entity schema now refuses a `ref` without `key` or that is not a URI string — in ref manifests and
+  in the playlists extension's curators and `note.author`. Channel entities, on the v1.1.0 Entity, carry it unchecked.
+- `profile` package: the `Profile` document, `Accept` (profile.md §4.2 conditions plus the §4.4 future-`updated`
+  check), `SameDID` (§4.3 comparison), `Trust`, role constants and the `ErrNotAccepted` family.
+- `dp1.ParseAndValidateProfile`, `dp1.ProfileSchemaValidate`, `dp1.CodeProfileInvalid`, `dp1.CodeFromProfileValidation`,
+  `validate.Profile`; the embedded `core/v1.2.0/profile.json`.
+
+### Changed
+
+- `identity.Entity` decodes `key` and `ref` by their exact JSON names: a case-variant member such as `"Key"`, which no
+  Entity schema refuses, no longer overwrites (or supplies) them. Other members decode as before.
+
 ## v0.10.0 — 2026-12-09
 
 Implements DP-1 **v1.2.0** ([display-protocol/dp1#70](https://github.com/display-protocol/dp1/pull/70),

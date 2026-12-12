@@ -34,6 +34,9 @@ const (
 	CodeRefManifestInvalid ErrorCode = "refManifestInvalid"
 	// CodeChannelInvalid is used when a channel extension document fails JSON Schema validation or decode.
 	CodeChannelInvalid ErrorCode = "channelInvalid"
+	// CodeProfileInvalid is used when a Profile document (core profile.md) fails JSON Schema
+	// validation or decode.
+	CodeProfileInvalid ErrorCode = "profileInvalid"
 	// CodeSigInvalid is the §14 code for signature verification failure (“Invalid feed signature.”).
 	// Returned by the sign package; not emitted from ParseAndValidate* helpers.
 	CodeSigInvalid ErrorCode = "sigInvalid"
@@ -94,4 +97,9 @@ func CodeFromRefManifestValidation(err error) error {
 // CodeFromChannelValidation maps JSON Schema validation failures to CodeChannelInvalid.
 func CodeFromChannelValidation(err error) error {
 	return validationErr(err, CodeChannelInvalid)
+}
+
+// CodeFromProfileValidation maps JSON Schema validation failures to CodeProfileInvalid.
+func CodeFromProfileValidation(err error) error {
+	return validationErr(err, CodeProfileInvalid)
 }

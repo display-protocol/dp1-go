@@ -9,6 +9,7 @@ import (
 	"github.com/display-protocol/dp1-go/internal/validate"
 	"github.com/display-protocol/dp1-go/playlist"
 	"github.com/display-protocol/dp1-go/playlistgroup"
+	"github.com/display-protocol/dp1-go/profile"
 	"github.com/display-protocol/dp1-go/refmanifest"
 )
 
@@ -22,6 +23,7 @@ var (
 	PlaylistGroupSchemaValidate                                   = validate.PlaylistGroup
 	RefManifestSchemaValidate                                     = validate.RefManifest
 	ChannelExtensionSchemaValidate                                = validate.ChannelsExtension
+	ProfileSchemaValidate                                         = validate.Profile
 )
 
 // decodePlaylist decodes a playlist document, then corrects Playlist.Satellites against the raw
@@ -273,4 +275,22 @@ func ParseAndValidateChannel(data []byte) (*channels.Channel, error) {
 		return nil, WithCode(CodeChannelInvalid, fmt.Errorf("dp1: decode channel: %w", err))
 	}
 	return &ch, nil
+}
+
+// ParseAndValidateProfile validates a Profile document (core profile.md, schemas/profile.json)
+// and decodes it into profile.Profile.
+//
+// That is condition 1 of profile.md §4.2 only. Whether a profile may replace the inline
+// Entity of the entry that pointed to it — a verified signature, the same subject key, a
+// signer that counts — is [profile.Accept], which runs this validation itself; use it
+// instead whenever a profile is about to be shown in place of an inline Entity.
+func ParseAndValidateProfile(data []byte) (*profile.Profile, error) {
+	if err := ProfileSchemaValidate(data); err != nil {
+		return nil, CodeFromProfileValidation(err)
+	}
+	var p profile.Profile
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, WithCode(CodeProfileInvalid, fmt.Errorf("dp1: decode profile: %w", err))
+	}
+	return &p, nil
 }
