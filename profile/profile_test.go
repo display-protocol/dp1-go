@@ -292,7 +292,7 @@ func TestAccept_LegacyKeyOnlyEntry(t *testing.T) {
 
 func TestAccept_SchemaFailure(t *testing.T) {
 	t.Parallel()
-	_, err := Accept([]byte(`{"profileVersion":"0.2.0"}`), identity.Entity{Name: "x", ID: testID}, Options{})
+	_, err := Accept([]byte(`{"profileVersion":"0.1.0"}`), identity.Entity{Name: "x", ID: testID}, Options{})
 	if !errors.Is(err, ErrNotAccepted) || !errors.Is(err, validate.ErrValidation) {
 		t.Fatalf("err %v", err)
 	}

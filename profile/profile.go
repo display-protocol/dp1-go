@@ -1,5 +1,5 @@
 // Package profile implements the DP-1 Profile document (core v1.2.0 profile.md,
-// schemas/profile.json, profileVersion 0.2.0): a signed, updatable description of one person
+// schemas/profile.json, profileVersion 0.1.0): a signed, updatable description of one person
 // or organization that an Entity points to with ref.
 //
 // The package covers the document and the acceptance rules a consumer applies to a profile it
@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the profileVersion this package implements.
-const Version = "0.2.0"
+const Version = "0.1.0"
 
 // Signature roles a profile's signatures may declare (profile.md §5.1). A role is what the
 // signer says it is: it is not covered by the signature, and [Accept] never grants trust on

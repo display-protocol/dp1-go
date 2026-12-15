@@ -5,7 +5,7 @@ compatibility; every break is listed here with the migration.
 
 ## Unreleased
 
-Identity unification ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68) follow-up, draft spec
+Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged; draft spec
 change `entity-id-identity`): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
 `profile.Accept` and `Entity.ProfileRef`; the embedded schemas follow the draft spec branch and are re-pinned when it
 merges.
@@ -18,7 +18,7 @@ merges.
   publishers. Legacy: an entry with a `Key` and no `ID` is still matched by key (`acceptLegacyKeyOnly`, to be dropped); it is reached only by a direct `Accept` call on such an entry, since the
   schema refuses `ref` without `id` and `ProfileRef` does not surface it.
 - `profile.ErrEntryWithoutKey` is now `profile.ErrEntryWithoutID`; `ErrSubjectMismatch` means an id mismatch.
-- `profile.Version` is `0.2.0`: `entity.id` is required (a UUID) and `entity.key` is optional in a Profile.
+- Profile (`profileVersion` stays 0.1.0, the spec changed the draft in place): `entity.id` is required (a UUID) and `entity.key` is optional.
 - Ref Manifest `refVersion` 1.5.0: `ref` requires a UUID `id`, not a `key`.
 
 ### Added
