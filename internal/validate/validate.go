@@ -172,7 +172,7 @@ func RefManifest(data []byte) error {
 	return validateAgainst(refManifestSchemaURL, data)
 }
 
-// Profile validates a DP-1 Profile document (core v1.2.0 profile.json, profileVersion 0.1.0).
+// Profile validates a DP-1 Profile document (core v1.2.0 profile.json, profileVersion 0.2.0).
 // The schema covers shape only; the acceptance rules of profile.md §4.2 beyond condition 1
 // live in package profile.
 func Profile(data []byte) error {

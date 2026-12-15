@@ -3,6 +3,27 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
+## Unreleased
+
+Identity unification ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68) follow-up, draft spec
+change `entity-id-identity`): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
+`profile.Accept` and `Entity.ProfileRef`; the embedded schemas follow the draft spec branch and are re-pinned when it
+merges.
+
+### Changed
+
+- `identity.Entity.ProfileRef()` requires a UUID `ID` (`identity.IsUUID`) instead of a `Key`.
+- `profile.Accept`: condition 3 compares `entry.ID` with the profile's `entity.id` (`profile.NormalizeID`); condition 4
+  counts the entry's `Key` when it has one, then `Options.TrustedPublishers`. An entry with no `Key` accepts only trusted
+  publishers. Legacy: an entry with a `Key` and no `ID` is still matched by key (`acceptLegacyKeyOnly`, to be dropped).
+- `profile.ErrEntryWithoutKey` is now `profile.ErrEntryWithoutID`; `ErrSubjectMismatch` means an id mismatch.
+- `profile.Version` is `0.2.0`: `entity.id` is required (a UUID) and `entity.key` is optional in a Profile.
+- Ref Manifest `refVersion` 1.5.0: `ref` requires a UUID `id`, not a `key`.
+
+### Added
+
+- `identity.Entity.Slug`, `identity.IsUUID`, `profile.NormalizeID`. `Entity` decodes `id` and `slug` by their exact names.
+
 ## v0.11.0 — 2026-12-12
 
 Implements the DP-1 **Profile** ([display-protocol/dp1#68](https://github.com/display-protocol/dp1/pull/68),

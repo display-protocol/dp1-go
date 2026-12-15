@@ -4,7 +4,7 @@
   "source": "https://example.com/art/tide-study/index.html",
   "duration": 300,
   "inlineManifest": {
-    "refVersion": "1.4.0",
+    "refVersion": "1.5.0",
     "id": "ref-entity-ref",
     "created": "2026-12-10T00:00:00Z",
     "locale": "en",
@@ -13,7 +13,8 @@
       "artists": [
         {
           "name": "Alice Example",
-          "ref": "https://alice.example.com/profile.json"
+          "ref": "https://alice.example.com/profile.json",
+          "key": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
         }
       ]
     }

@@ -46,20 +46,33 @@ func ethKey(t *testing.T) (sign.Signer, string) {
 	return sign.NewEthereumSigner(priv, 1), did
 }
 
-// signed builds a profile about subjectKey, signed by each signer with its role, and returns
-// the raw JSON with "signatures" filled in.
+const testID = "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c11"
+
+// signed builds a profile about testID whose entity.key is subjectKey (omitted when empty),
+// signed by each signer with its role, and returns the raw JSON with "signatures" filled in.
 func signed(t *testing.T, subjectKey, updated string, signers map[string]sign.Signer) []byte {
 	t.Helper()
+	return signedID(t, testID, subjectKey, updated, signers)
+}
+
+func signedID(t *testing.T, id, subjectKey, updated string, signers map[string]sign.Signer) []byte {
+	t.Helper()
+	entity := map[string]any{
+		"name": "Alice Example",
+		"biographies": []any{
+			map[string]any{"text": "One paragraph.", "source": "Alice Example"},
+		},
+	}
+	if id != "" {
+		entity["id"] = id
+	}
+	if subjectKey != "" {
+		entity["key"] = subjectKey
+	}
 	doc := map[string]any{
 		"profileVersion": Version,
 		"updated":        updated,
-		"entity": map[string]any{
-			"name": "Alice Example",
-			"key":  subjectKey,
-			"biographies": []any{
-				map[string]any{"text": "One paragraph.", "source": "Alice Example"},
-			},
-		},
+		"entity":         entity,
 	}
 	unsigned, err := json.Marshal(doc)
 	if err != nil {
@@ -85,7 +98,7 @@ func TestAccept_SelfSignedEd25519(t *testing.T) {
 	t.Parallel()
 	subject, did := ed25519Key(t)
 	raw := signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject})
-	acc, err := Accept(raw, identity.Entity{Name: "x", Key: did, Ref: "https://a/p.json"}, Options{Now: fixedNow})
+	acc, err := Accept(raw, identity.Entity{Name: "x", ID: testID, Key: did, Ref: "https://a/p.json"}, Options{Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +117,7 @@ func TestAccept_SelfSignedEIP191_AddressCaseInsensitive(t *testing.T) {
 	// The referring document wrote the address in lower case; §4.3 compares it case-insensitively.
 	i := strings.LastIndexByte(did, ':')
 	entryKey := did[:i+1] + strings.ToLower(did[i+1:])
-	acc, err := Accept(raw, identity.Entity{Name: "x", Key: entryKey}, Options{Now: fixedNow})
+	acc, err := Accept(raw, identity.Entity{Name: "x", ID: testID, Key: entryKey}, Options{Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +129,9 @@ func TestAccept_SelfSignedEIP191_AddressCaseInsensitive(t *testing.T) {
 func TestAccept_PublisherSigned(t *testing.T) {
 	t.Parallel()
 	publisher, pubDID := ed25519Key(t)
-	subjectKey := "did:web:museum.example.org:profiles:studio-example"
-	raw := signed(t, subjectKey, ts, map[string]sign.Signer{RolePublisher: publisher})
-	entry := identity.Entity{Name: "Studio", Key: subjectKey}
+	// A publisher signs on the subject's behalf: no key anywhere, the id alone is the identity.
+	raw := signed(t, "", ts, map[string]sign.Signer{RolePublisher: publisher})
+	entry := identity.Entity{Name: "Studio", ID: testID}
 
 	acc, err := Accept(raw, entry, Options{TrustedPublishers: []string{"did:key:other", pubDID}, Now: fixedNow})
 	if err != nil {
@@ -139,7 +152,7 @@ func TestAccept_SubjectPreferredOverPublisher(t *testing.T) {
 	subject, did := ed25519Key(t)
 	publisher, pubDID := ethKey(t)
 	raw := signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject, RolePublisher: publisher})
-	acc, err := Accept(raw, identity.Entity{Name: "x", Key: did}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
+	acc, err := Accept(raw, identity.Entity{Name: "x", ID: testID, Key: did}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,43 +168,135 @@ func TestAccept_RoleDoesNotGrantTrust(t *testing.T) {
 	stranger, _ := ed25519Key(t)
 	_, subjectDID := ed25519Key(t)
 	raw := signed(t, subjectDID, ts, map[string]sign.Signer{RoleSubject: stranger})
-	if _, err := Accept(raw, identity.Entity{Name: "x", Key: subjectDID}, Options{Now: fixedNow}); !errors.Is(err, ErrNoCountedSigner) {
+	if _, err := Accept(raw, identity.Entity{Name: "x", ID: testID, Key: subjectDID}, Options{Now: fixedNow}); !errors.Is(err, ErrNoCountedSigner) {
 		t.Fatalf("err %v", err)
 	}
 }
 
 // A profile about someone else is refused even when a trusted publisher signed it, and a
-// subject's own profile is refused for an entry that names another key (§4.2 condition 3).
+// subject's own profile is refused for an entry that names another id (§4.2 condition 3).
 func TestAccept_SubjectMismatch(t *testing.T) {
 	t.Parallel()
 	publisher, pubDID := ed25519Key(t)
-	raw := signed(t, "did:web:example.com:bob", ts, map[string]sign.Signer{RolePublisher: publisher})
-	_, err := Accept(raw, identity.Entity{Name: "Alice", Key: "did:web:example.com:alice"}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
+	const other = "9d2e7c10-0000-4000-8000-000000000001"
+	raw := signedID(t, other, "", ts, map[string]sign.Signer{RolePublisher: publisher})
+	_, err := Accept(raw, identity.Entity{Name: "Alice", ID: testID}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
 	if !errors.Is(err, ErrSubjectMismatch) {
 		t.Fatalf("err %v", err)
 	}
 
 	subject, did := ed25519Key(t)
 	raw = signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject})
-	if _, err := Accept(raw, identity.Entity{Name: "x", Key: "did:key:zOther"}, Options{Now: fixedNow}); !errors.Is(err, ErrSubjectMismatch) {
-		t.Fatalf("err %v", err)
+	if _, err := Accept(raw, identity.Entity{Name: "x", ID: other, Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrSubjectMismatch) {
+		t.Fatalf("same key, other id must not match: %v", err)
 	}
 }
 
-func TestAccept_EntryWithoutKey(t *testing.T) {
+// Identity is the id: a UUID compares after lower-casing, and neither key nor slug takes part.
+func TestAccept_IDComparison(t *testing.T) {
 	t.Parallel()
-	if _, err := Accept([]byte(`{}`), identity.Entity{Name: "x", Ref: "https://a"}, Options{}); !errors.Is(err, ErrEntryWithoutKey) || !errors.Is(err, ErrNotAccepted) {
+	publisher, pubDID := ed25519Key(t)
+	opts := Options{TrustedPublishers: []string{pubDID}, Now: fixedNow}
+	raw := signed(t, "", ts, map[string]sign.Signer{RolePublisher: publisher})
+	if _, err := Accept(raw, identity.Entity{Name: "x", ID: strings.ToUpper(testID)}, opts); err != nil {
+		t.Fatalf("upper-case id: %v", err)
+	}
+	// A key on the entry that is not the profile's (it has none) does not matter to condition 3.
+	if _, err := Accept(raw, identity.Entity{Name: "x", ID: testID, Key: "did:key:zElse"}, opts); err != nil {
+		t.Fatalf("declared key with a trusted publisher: %v", err)
+	}
+}
+
+func TestNormalizeID(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		testID:                                 testID,
+		strings.ToUpper(testID):                testID,
+		"F226A1D8-F838-40E8-BCD7-420A58766C6D": "f226a1d8-f838-40e8-bcd7-420a58766c6d",
+	} {
+		if got, ok := NormalizeID(in); !ok || got != want {
+			t.Errorf("NormalizeID(%q) = %q, %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"", "lia", "urn:uuid:" + testID, "{" + testID + "}", testID + "0",
+		"3b1f0a526f0e4a569d3c0d3d6d3a1c11", "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c1g", "did:key:z6Mk"} {
+		if got, ok := NormalizeID(in); ok || got != "" {
+			t.Errorf("NormalizeID(%q) = %q, %v; want not an identity", in, got, ok)
+		}
+	}
+}
+
+// A person with no key is normal: an entry without one accepts only trusted publishers, and a
+// trusted publisher still counts when the entry does declare a key (owner, 2026-12-15).
+func TestAccept_KeyOptional(t *testing.T) {
+	t.Parallel()
+	publisher, pubDID := ed25519Key(t)
+	raw := signed(t, "", ts, map[string]sign.Signer{RolePublisher: publisher})
+	if _, err := Accept(raw, identity.Entity{Name: "x", ID: testID}, Options{Now: fixedNow}); !errors.Is(err, ErrNoCountedSigner) {
+		t.Fatalf("untrusted publisher, no key: %v", err)
+	}
+	acc, err := Accept(raw, identity.Entity{Name: "x", ID: testID}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
+	if err != nil || acc.Trust != TrustPublisher {
+		t.Fatalf("%v %v", acc, err)
+	}
+
+	// An entry with no key does not accept a subject-signed profile, however it is signed:
+	// without a declared key nothing marks the signer as the subject.
+	subject, did := ed25519Key(t)
+	self := signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject})
+	if _, err := Accept(self, identity.Entity{Name: "x", ID: testID}, Options{Now: fixedNow}); !errors.Is(err, ErrNoCountedSigner) {
+		t.Fatalf("self-signed, entry declares no key: %v", err)
+	}
+	// Impostor: another key signs a profile for the same id; the declared key is not it.
+	impostor, _ := ed25519Key(t)
+	fake := signed(t, "", ts, map[string]sign.Signer{RoleSubject: impostor})
+	if _, err := Accept(fake, identity.Entity{Name: "x", ID: testID, Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrNoCountedSigner) {
+		t.Fatalf("impostor: %v", err)
+	}
+}
+
+func TestAccept_EntryWithoutID(t *testing.T) {
+	t.Parallel()
+	for _, e := range []identity.Entity{
+		{Name: "x", Ref: "https://a"},
+		{Name: "x", ID: "lia", Ref: "https://a"},                          // opaque label: not an identity
+		{Name: "x", ID: "lia", Key: "did:key:z", Ref: "https://a"},        // a key does not rescue a non-UUID id
+		{Name: "x", ID: "urn:uuid:" + testID, Key: "did:key:z", Ref: "u"}, // no URI form
+	} {
+		if _, err := Accept([]byte(`{}`), e, Options{}); !errors.Is(err, ErrEntryWithoutID) || !errors.Is(err, ErrNotAccepted) {
+			t.Errorf("%+v: err %v", e, err)
+		}
+	}
+}
+
+// The legacy branch (acceptLegacyKeyOnly): an entry with ref and key and no id is matched by
+// key, as under profile 0.1.0. Drop with the function.
+func TestAccept_LegacyKeyOnlyEntry(t *testing.T) {
+	t.Parallel()
+	subject, did := ed25519Key(t)
+	raw := signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject})
+	acc, err := Accept(raw, identity.Entity{Name: "x", Key: did, Ref: "https://a"}, Options{Now: fixedNow})
+	if err != nil || acc.Trust != TrustSubject {
+		t.Fatalf("%v %v", acc, err)
+	}
+	if _, err := Accept(raw, identity.Entity{Name: "x", Key: "did:key:zOther", Ref: "https://a"}, Options{Now: fixedNow}); !errors.Is(err, ErrSubjectMismatch) {
+		t.Fatalf("err %v", err)
+	}
+	// A profile with no entity.key is never about a key-only entry.
+	publisher, pubDID := ed25519Key(t)
+	pub := signed(t, "", ts, map[string]sign.Signer{RolePublisher: publisher})
+	if _, err := Accept(pub, identity.Entity{Name: "x", Key: did, Ref: "https://a"}, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow}); !errors.Is(err, ErrSubjectMismatch) {
 		t.Fatalf("err %v", err)
 	}
 }
 
 func TestAccept_SchemaFailure(t *testing.T) {
 	t.Parallel()
-	_, err := Accept([]byte(`{"profileVersion":"0.1.0"}`), identity.Entity{Name: "x", Key: "did:key:z"}, Options{})
+	_, err := Accept([]byte(`{"profileVersion":"0.2.0"}`), identity.Entity{Name: "x", ID: testID}, Options{})
 	if !errors.Is(err, ErrNotAccepted) || !errors.Is(err, validate.ErrValidation) {
 		t.Fatalf("err %v", err)
 	}
-	_, err = Accept([]byte(`not json`), identity.Entity{Name: "x", Key: "did:key:z"}, Options{})
+	_, err = Accept([]byte(`not json`), identity.Entity{Name: "x", ID: testID}, Options{})
 	if !errors.Is(err, ErrNotAccepted) {
 		t.Fatalf("err %v", err)
 	}
@@ -203,7 +308,7 @@ func TestAccept_TamperedOrUnverifiable(t *testing.T) {
 	raw := signed(t, did, ts, map[string]sign.Signer{RoleSubject: subject})
 	// A host that edits the description breaks every signature (payload_hash no longer matches).
 	tampered := []byte(strings.Replace(string(raw), "One paragraph.", "Something else.", 1))
-	if _, err := Accept(tampered, identity.Entity{Name: "x", Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrNoVerifiedSignature) {
+	if _, err := Accept(tampered, identity.Entity{Name: "x", ID: testID, Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrNoVerifiedSignature) {
 		t.Fatalf("err %v", err)
 	}
 
@@ -214,7 +319,7 @@ func TestAccept_TamperedOrUnverifiable(t *testing.T) {
 	}
 	doc["signatures"].([]any)[0].(map[string]any)["alg"] = "ecdsa-p256"
 	b, _ := json.Marshal(doc)
-	if _, err := Accept(b, identity.Entity{Name: "x", Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrNoVerifiedSignature) {
+	if _, err := Accept(b, identity.Entity{Name: "x", ID: testID, Key: did}, Options{Now: fixedNow}); !errors.Is(err, ErrNoVerifiedSignature) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -236,7 +341,7 @@ func TestAccept_IgnoresFailedSignatures(t *testing.T) {
 	bad["kid"] = "did:key:z6Mkf5rGMoatrSj1f4CyvuHBeXJELe9RPdzo2rqqC2DoEvwW"
 	doc["signatures"] = append([]any{bad}, sigs...)
 	b, _ := json.Marshal(doc)
-	acc, err := Accept(b, identity.Entity{Name: "x", Key: did}, Options{Now: fixedNow})
+	acc, err := Accept(b, identity.Entity{Name: "x", ID: testID, Key: did}, Options{Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +353,7 @@ func TestAccept_IgnoresFailedSignatures(t *testing.T) {
 func TestAccept_UpdatedInFuture(t *testing.T) {
 	t.Parallel()
 	subject, did := ed25519Key(t)
-	entry := identity.Entity{Name: "x", Key: did}
+	entry := identity.Entity{Name: "x", ID: testID, Key: did}
 	now := fixedNow()
 
 	within := signed(t, did, now.Add(4*time.Minute).Format(time.RFC3339), map[string]sign.Signer{RoleSubject: subject})
@@ -382,7 +487,7 @@ func signedShape(updated string) []byte {
 	raw, _ := json.Marshal(map[string]any{
 		"profileVersion": Version,
 		"updated":        updated,
-		"entity":         map[string]any{"name": "A", "key": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"},
+		"entity":         map[string]any{"name": "A", "id": testID, "key": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"},
 		"signatures": []any{map[string]any{
 			"alg": "ed25519", "kid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
 			"ts": ts, "payload_hash": "sha256:" + strings.Repeat("0", 64), "role": RoleSubject,
@@ -397,7 +502,7 @@ func signedShape(updated string) []byte {
 func TestAccept_UpdatedLowercaseAndLeapSecond(t *testing.T) {
 	t.Parallel()
 	subject, did := ed25519Key(t)
-	entry := identity.Entity{Name: "x", Key: did}
+	entry := identity.Entity{Name: "x", ID: testID, Key: did}
 	for _, updated := range []string{"2026-12-10t00:00:00z", "2016-12-31T23:59:60Z"} {
 		raw := signed(t, did, updated, map[string]sign.Signer{RoleSubject: subject})
 		acc, err := Accept(raw, entry, Options{Now: fixedNow})

@@ -40,7 +40,7 @@ func TestProfileFixtures_Accepted(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if p.Entity.Key == "" || len(p.Signatures) == 0 || p.ProfileVersion != "0.1.0" {
+		if p.Entity.ID == "" || len(p.Signatures) == 0 || p.ProfileVersion != "0.2.0" {
 			t.Errorf("%s: decoded %+v", name, p)
 		}
 	}
