@@ -61,6 +61,13 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 			t.Errorf("%s: receiver ref not kept: %+v %v", unusable, kept, err)
 		}
 	}
+	// slug follows ref: a non-string slug is ignored, and the receiver's value is kept.
+	for _, unusable := range []string{`{"name":"A","slug":{"en":"a"}}`, `{"name":"A","slug":5}`, `{"name":"A","slug":true}`, `{"name":"A","slug":["a"]}`, `{"name":"A","slug":null}`} {
+		kept := Entity{Slug: "kept"}
+		if err := json.Unmarshal([]byte(unusable), &kept); err != nil || kept.Slug != "kept" || kept.Name != "A" {
+			t.Errorf("%s: got %+v %v", unusable, kept, err)
+		}
+	}
 	for _, bad := range []string{`{"name":"A","key":5}`, `{"name":5}`, `[]`} {
 		if err := json.Unmarshal([]byte(bad), &e); err == nil {
 			t.Errorf("%s: expected error", bad)
@@ -70,13 +77,54 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 
 func TestEntity_ProfileRef(t *testing.T) {
 	t.Parallel()
-	if ref, ok := (Entity{Key: "did:key:z", Ref: "https://a"}).ProfileRef(); !ok || ref != "https://a" {
+	const id = "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c11"
+	if ref, ok := (Entity{ID: id, Ref: "https://a"}).ProfileRef(); !ok || ref != "https://a" {
 		t.Fatal(ref, ok)
 	}
-	if _, ok := (Entity{Ref: "https://a"}).ProfileRef(); ok {
-		t.Fatal("ref without key must not be followed")
+	// A key is not required, and is not enough.
+	if _, ok := (Entity{Key: "did:key:z", Ref: "https://a"}).ProfileRef(); ok {
+		t.Fatal("ref beside a key but no id must not be followed")
 	}
-	if _, ok := (Entity{Key: "did:key:z"}).ProfileRef(); ok {
+	for _, bad := range []string{"", "lia", "urn:uuid:" + id, "{" + id + "}"} {
+		if _, ok := (Entity{ID: bad, Key: "did:key:z", Ref: "https://a"}).ProfileRef(); ok {
+			t.Fatalf("id %q is not an identity", bad)
+		}
+	}
+	if _, ok := (Entity{ID: id}).ProfileRef(); ok {
 		t.Fatal("no ref")
+	}
+}
+
+func TestIsUUID(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{"3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c11", "3B1F0A52-6F0E-4A56-9D3C-0D3D6D3A1C11"} {
+		if !IsUUID(s) {
+			t.Errorf("%q", s)
+		}
+	}
+	for _, s := range []string{"", "x", "3b1f0a526f0e4a569d3c0d3d6d3a1c11", "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c1", "3b1f0a52_6f0e-4a56-9d3c-0d3d6d3a1c11", "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c1z"} {
+		if IsUUID(s) {
+			t.Errorf("%q", s)
+		}
+	}
+}
+
+// id and slug are read by exact name, like key and ref: a case variant never becomes the id
+// a profile is compared against.
+func TestEntity_UnmarshalIDSlugExact(t *testing.T) {
+	t.Parallel()
+	var e Entity
+	if err := json.Unmarshal([]byte(`{"name":"A","ID":"x","Slug":"y","id":"3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c11","slug":"a-b"}`), &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != "3b1f0a52-6f0e-4a56-9d3c-0d3d6d3a1c11" || e.Slug != "a-b" {
+		t.Fatalf("%+v", e)
+	}
+	e = Entity{ID: "kept", Slug: "kept"}
+	if err := json.Unmarshal([]byte(`{"name":"A","ID":"x","Slug":"y"}`), &e); err != nil || e.ID != "kept" || e.Slug != "kept" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	if err := json.Unmarshal([]byte(`{"id":5}`), &e); err == nil {
+		t.Fatal("non-string id must fail")
 	}
 }

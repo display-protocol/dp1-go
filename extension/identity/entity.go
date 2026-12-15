@@ -18,11 +18,20 @@ import (
 // artist-only "Artist" shape into this one) even before #55.
 type Entity struct {
 	Name string `json:"name"`
-	Key  string `json:"key,omitempty"`
-	// ID is a unique, producer-scoped identifier for the entity — distinct from Key, which
-	// is a verifiable DID. Not every producer has a DID for every entity it names.
-	ID  string `json:"id,omitempty"`
-	URL string `json:"url,omitempty"` // Deprecated: superseded by Links (write a "website" or "profile" entry).
+	// Key is a DID: the key whose signature on a Profile of this ID counts as the subject's
+	// own (profile.md §4.3). It is only a verification key, not the identity, and is absent
+	// when the subject does not sign their own Profile.
+	Key string `json:"key,omitempty"`
+	// ID is the identity of a named person: an individual, a group or an organization. A
+	// UUID (see [IsUUID]) is globally unique and the only form that may carry Ref; any other
+	// value is an opaque label scoped to its producer. Compare UUIDs after lower-casing
+	// (profile.NormalizeID), never by Key or Slug.
+	ID string `json:"id,omitempty"`
+	// Slug labels the person's profile page, for links (lowercase letters, digits and single
+	// hyphens). It is not an identity: it is minted by the host of the page, so two hosts may
+	// use one slug for two people. Never compare or merge entities by it.
+	Slug string `json:"slug,omitempty"`
+	URL  string `json:"url,omitempty"` // Deprecated: superseded by Links (write a "website" or "profile" entry).
 	// Role disambiguates an entity's function when its position in the document does not
 	// already say it (omitted, the role follows the position: metadata.artists[] is
 	// artist, curators[] is curator, publisher is publisher).
@@ -33,13 +42,13 @@ type Entity struct {
 	Biographies []Biography `json:"biographies,omitempty"`
 	Links       []Link      `json:"links,omitempty"`
 	// Ref is the absolute URI of a signed, updatable Profile of this entity (DP-1 core
-	// profile.md, Ref Manifest refVersion 1.4.0). It is not hash-pinned like an item's ref:
+	// profile.md, Ref Manifest refVersion 1.5.0). It is not hash-pinned like an item's ref:
 	// the profile carries its own signature, so it may change without re-signing the
 	// document that names this entity. The other members stay the offline fallback.
 	//
-	// An entity that carries Ref must carry Key, and a consumer must not follow Ref on an
-	// entry without one: the profile is bound to the subject's DID, never to its host
-	// (profile.md §4.1). The core v1.2.0 Entity schema enforces this, so it holds on every
+	// An entity that carries Ref must carry ID, a UUID, and a consumer must not follow Ref on
+	// an entry without one: the profile is bound to the subject's identity, never to its
+	// host (profile.md §4.1). The core v1.2.0 Entity schema enforces this, so it holds on every
 	// path that validates through it (ref manifests, and the playlists extension's curators
 	// and note.author). The channels extension still references the frozen v1.1.0 Entity,
 	// which does not declare ref, so a channel entity's Ref decodes here unchecked; use
@@ -48,14 +57,41 @@ type Entity struct {
 }
 
 // ProfileRef returns the profile URI a consumer may follow for this entity, and false when
-// there is none to follow: Ref is empty, or Key is (profile.md §4.1 forbids following a ref
-// on an entry without a key, and documents validated against the channels extension's
-// v1.1.0 Entity can still carry one).
+// there is none to follow: Ref is empty, or ID is not a UUID (profile.md §4.1 forbids
+// following a ref on an entry without one, and documents validated against the channels
+// extension's v1.1.0 Entity can still carry one). Key is not consulted: a person without a
+// verification key still has an identity.
+//
+// ProfileRef deliberately never surfaces the legacy shape (a Key and a Ref but no ID): the
+// v1.2.0 schema refuses it outright on validated paths, and on the unchecked channels path it
+// must not be followed. Only a caller that holds such an entity from cached pre-id data may
+// pass it to profile.Accept directly, which still matches it by key (acceptLegacyKeyOnly).
 func (e Entity) ProfileRef() (string, bool) {
-	if e.Ref == "" || e.Key == "" {
+	if e.Ref == "" || !IsUUID(e.ID) {
 		return "", false
 	}
 	return e.Ref, true
+}
+
+// IsUUID reports whether s is a UUID in its canonical text form: 8-4-4-4-12 hexadecimal digits
+// with hyphens, in either case. No braces, no "urn:uuid:" prefix, no other spelling. It is the
+// test for an Entity.ID that is an identity rather than an opaque producer label.
+func IsUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // Thumbnail is an image reference shared across every DP-1 place that names one (an
@@ -129,17 +165,18 @@ type Link struct {
 	Authors []Entity `json:"authors,omitempty"`
 }
 
-// UnmarshalJSON reads "key" and "ref" by their exact JSON names; every other member
-// decodes as with the default decoder. A "ref" that is not a JSON string is ignored rather
+// UnmarshalJSON reads "key", "id", "slug" and "ref" by their exact JSON names; every other member
+// decodes as with the default decoder. A "ref" or "slug" that is not a JSON string is ignored rather
 // than failing the decode (see the comment at the ref branch below).
 //
-// The two are what binds an entity to a Profile (profile.md §4.1-§4.3): a consumer follows
-// Ref only beside a Key, and accepts the profile only when its entity.key equals this Key.
-// No Entity schema sets additionalProperties, so a document may also carry a "Key" or
-// "REF" member the schema sees only as unknown. encoding/json would fold such a member onto
-// the field (the last case variant in document order wins), so the Key compared against a
-// profile could be one the schema never checked, and a Ref could appear where the schema's
-// ref-requires-key rule never applied. Taking both from a map, whose keys are literal,
+// ID, Key and Ref are what bind an entity to a Profile (profile.md §4.1-§4.3): a consumer
+// follows Ref only beside a UUID ID, and accepts the profile only when its entity.id equals
+// this ID. Slug is read the same way so a case variant never supplies a page label the schema
+// did not check. No Entity schema sets additionalProperties, so a document may also carry an
+// "ID", "Key" or "REF" member the schema sees only as unknown. encoding/json would fold such
+// a member onto the field (the last case variant in document order wins), so the ID compared
+// against a profile could be one the schema never checked, and a Ref could appear where the
+// schema's ref-requires-id rule never applied. Taking both from a map, whose keys are literal,
 // keeps the decoded binding exactly the one the schema validated. As with the default
 // decoder, a member the document does not carry leaves the receiver's field as it was.
 //
@@ -151,8 +188,10 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	shadow := struct {
 		*plain
 		// Sinks: a case-variant key lands here, never in the typed fields; exact keys follow.
-		Key json.RawMessage `json:"key"`
-		Ref json.RawMessage `json:"ref"`
+		Key  json.RawMessage `json:"key"`
+		ID   json.RawMessage `json:"id"`
+		Slug json.RawMessage `json:"slug"`
+		Ref  json.RawMessage `json:"ref"`
 	}{plain: (*plain)(e)}
 	if err := json.Unmarshal(data, &shadow); err != nil {
 		return err
@@ -163,11 +202,13 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	}
 	// An absent member keeps the receiver's value, as encoding/json does and as the other
 	// exact-key decoders in this module (PlaylistItem, DisplayPrefs, the provenance types)
-	// do: starting from zero would clear Key and Ref alone on a partial decode. The sinks
+	// do: starting from zero would clear Key, ID, Slug and Ref alone on a partial decode. The sinks
 	// above keep a case variant from touching them either way.
-	if raw, ok := members["key"]; ok {
-		if err := json.Unmarshal(raw, &e.Key); err != nil {
-			return err
+	for name, dst := range map[string]*string{"key": &e.Key, "id": &e.ID} {
+		if raw, ok := members[name]; ok {
+			if err := json.Unmarshal(raw, dst); err != nil {
+				return err
+			}
 		}
 	}
 	// ref is taken only when it is a JSON string; any other value is treated as absent.
@@ -180,6 +221,17 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	// it was a string field before Ref existed, so a non-string key already failed decode.
 	if raw, ok := members["ref"]; ok && isJSONString(raw) {
 		if err := json.Unmarshal(raw, &e.Ref); err != nil {
+			return err
+		}
+	}
+	// slug follows the same rule as ref, for the same reason: it is new in v1.2.0, so a
+	// channel's frozen v1.1.0 Entity never constrained it and a signed channel may carry
+	// {"slug":{"en":"alice"}} or a number. The v1.2.0 schemas hold the strict pattern;
+	// here a non-string slug is ignored so the decode never fails over optional metadata
+	// that the base SDK read without complaint. id and key stay strict: they were typed
+	// strings before this change.
+	if raw, ok := members["slug"]; ok && isJSONString(raw) {
+		if err := json.Unmarshal(raw, &e.Slug); err != nil {
 			return err
 		}
 	}

@@ -41,8 +41,9 @@ const (
 
 // Profile is one Profile document.
 //
-// Entity is the core Entity with Key required and without Role or Ref, both of which the
-// schema refuses: a profile carries no role (it follows from where a document names someone)
+// Entity is the core Entity with ID required (a UUID, the subject's identity) and Key optional
+// (present when the subject signs their own profile), and without Role or Ref, both of which
+// the schema refuses: a profile carries no role (it follows from where a document names someone)
 // and profiles do not chain.
 type Profile struct {
 	ProfileVersion string `json:"profileVersion"`
@@ -127,6 +128,17 @@ func parseRFC3339(s string) (time.Time, error) {
 	return t, nil
 }
 
+// NormalizeID returns the form in which two identities are compared (profile.md §4.2 condition
+// 3): a UUID lower-cased. ok is false when id is not a UUID, which is not an identity at all
+// (an opaque producer label cannot carry ref, so no profile is followed or accepted for it).
+// Nothing else is normalised: no braces, no "urn:uuid:" prefix, no slug.
+func NormalizeID(id string) (string, bool) {
+	if !identity.IsUUID(id) {
+		return "", false
+	}
+	return strings.ToLower(id), true
+}
+
 // SameDID reports whether two DIDs name the same identity under profile.md §4.3: compared as
 // strings, except that the address in a did:pkh:eip155 identifier is case-insensitive (an EVM
 // address may be written checksummed or in lower case). The chain id is part of the string:
@@ -148,7 +160,8 @@ func SameDID(a, b string) bool {
 }
 
 // Trust is the standing of the signer whose signature made a profile acceptable, in the order
-// of preference of profile.md §4.3: the subject first, then a trusted publisher.
+// of preference of profile.md §4.3: the subject (the entry's key) first, then a trusted
+// publisher.
 type Trust int
 
 const (
@@ -157,9 +170,9 @@ const (
 	// TrustPublisher: signed by a publisher the consumer listed in [Options.TrustedPublishers]
 	// ("on behalf of" the subject).
 	TrustPublisher
-	// TrustSubject: signed by the DID in the referring entry's key, which condition 3 makes
-	// the profile's entity.key too ("self-signed"). It proves only that the holder of that key
-	// wrote the profile; the referring document's signer is who tied the key to the person.
+	// TrustSubject: signed by the DID in the referring entry's key ("self-signed"). It proves
+	// only that the holder of that key wrote the profile; the referring document's signer is
+	// who tied the key to the id.
 	TrustSubject
 )
 
@@ -180,13 +193,14 @@ func (t Trust) String() string {
 var (
 	ErrNotAccepted = errors.New("dp1: profile not accepted")
 
-	// ErrEntryWithoutKey: the referring entry has no key, so no profile may be followed or
-	// accepted for it (§4.1).
-	ErrEntryWithoutKey = fmt.Errorf("%w: referring entry has no key", ErrNotAccepted)
+	// ErrEntryWithoutID: the referring entry has no id that is a UUID (and, for the legacy rule,
+	// no key either), so no profile may be followed or accepted for it (§4.1). A missing key is
+	// not an error: an entry without one accepts only trusted publishers.
+	ErrEntryWithoutID = fmt.Errorf("%w: referring entry has no UUID id", ErrNotAccepted)
 	// ErrNoVerifiedSignature: no signature verified (§4.2 condition 2). Signatures that do not
 	// verify, including every alg this SDK has no verifier for, confer nothing (§5.1).
 	ErrNoVerifiedSignature = fmt.Errorf("%w: no signature verifies", ErrNotAccepted)
-	// ErrSubjectMismatch: the profile's entity.key is not the referring entry's key (§4.2
+	// ErrSubjectMismatch: the profile's entity.id is not the referring entry's id (§4.2
 	// condition 3), whoever signed it.
 	ErrSubjectMismatch = fmt.Errorf("%w: profile is about another subject", ErrNotAccepted)
 	// ErrNoCountedSigner: signatures verified, but none by the subject or a trusted publisher
@@ -234,11 +248,17 @@ type Acceptance struct {
 //  2. at least one signature verifies (§5.1: the public key comes from the kid DID itself,
 //     never from the profile's host; ed25519 did:key and eip191 did:pkh:eip155 are the
 //     algorithms this SDK verifies, so a Tezos or ecdsa-* signature confers nothing);
-//  3. the profile's entity.key and entry.Key are the same DID ([SameDID]), whoever signed;
-//  4. a verified signer is the subject (entry.Key) or one of opts.TrustedPublishers.
+//  3. the profile's entity.id and entry.ID are the same identity ([NormalizeID]), whoever
+//     signed. Neither key nor slug takes part;
+//  4. a verified signer is the subject (entry.Key, when the entry has one) or one of
+//     opts.TrustedPublishers, in that order. An entry with no Key accepts only trusted
+//     publishers, and a trusted publisher still counts when the entry declares a Key.
 //
 // It also rejects a profile whose updated is more than [MaxFutureSkew] in the future (§4.4).
 // Conditions are checked in that order and the first that fails is returned.
+//
+// An entry whose ID is not a UUID is not an identity: [ErrEntryWithoutID]. The one exception
+// is the legacy rule, see [acceptLegacyKeyOnly].
 //
 // Accept does not look at entry.Ref and does no I/O: the caller fetched raw, from entry.Ref or
 // from its own cache. It does not order versions either: keeping the newer of two accepted
@@ -246,8 +266,10 @@ type Acceptance struct {
 // [Profile.UpdatedTime]. On any error the consumer shows the inline Entity, and the referring
 // document stays valid (§4.1).
 func Accept(raw []byte, entry identity.Entity, opts Options) (*Acceptance, error) {
-	if entry.Key == "" {
-		return nil, ErrEntryWithoutKey
+	entryID, hasID := NormalizeID(entry.ID)
+	legacy := acceptLegacyKeyOnly(entry)
+	if !hasID && !legacy {
+		return nil, ErrEntryWithoutID
 	}
 	if err := validate.Profile(raw); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNotAccepted, err)
@@ -271,15 +293,22 @@ func Accept(raw []byte, entry identity.Entity, opts Options) (*Acceptance, error
 		return nil, ErrNoVerifiedSignature
 	}
 
-	if !SameDID(entry.Key, p.Entity.Key) {
+	if legacy {
+		// LEGACY (v1.2.0 / profile 0.1.0 entries): the entry names the person by key alone.
+		if !SameDID(entry.Key, p.Entity.Key) {
+			return nil, ErrSubjectMismatch
+		}
+	} else if got, ok := NormalizeID(p.Entity.ID); !ok || got != entryID {
 		return nil, ErrSubjectMismatch
 	}
 
 	acc := &Acceptance{Profile: &p, Signatures: results}
-	for _, kid := range verified {
-		if SameDID(kid, entry.Key) {
-			acc.Trust, acc.Signer = TrustSubject, kid
-			break
+	if entry.Key != "" {
+		for _, kid := range verified {
+			if SameDID(kid, entry.Key) {
+				acc.Trust, acc.Signer = TrustSubject, kid
+				break
+			}
 		}
 	}
 	if acc.Trust == TrustNone {
@@ -312,4 +341,21 @@ func Accept(raw []byte, entry identity.Entity, opts Options) (*Acceptance, error
 		return nil, ErrUpdatedInFuture
 	}
 	return acc, nil
+}
+
+// acceptLegacyKeyOnly is THE legacy branch, kept in one place because it is to be dropped.
+// Under core v1.2.0 an entry that carried ref named the person by key alone, with no id, and
+// condition 3 compared entry.key with the profile's entity.key. The new Entity schema refuses
+// ref without id, but documents signed before it still exist, so Accept keeps reading them:
+// an entry with a key and no id at all is matched the old way. An entry with any id, UUID or
+// not, never takes this path. The profile itself must still satisfy the new schema.
+//
+// Reachability: no ParseAndValidate* path returns such an entry (the schema refuses ref without
+// id) and [identity.Entity.ProfileRef] does not surface it, so only a caller that holds an
+// entry from cached pre-id data and calls Accept directly reaches this branch.
+//
+// Remove this function and its two uses in [Accept] one release after Feral File has
+// republished its documents with an id (design note 2026-12-15 §8).
+func acceptLegacyKeyOnly(entry identity.Entity) bool {
+	return entry.ID == "" && entry.Key != ""
 }
