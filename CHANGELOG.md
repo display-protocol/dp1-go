@@ -5,10 +5,8 @@ compatibility; every break is listed here with the migration.
 
 ## Unreleased
 
-Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged; draft spec
-change `entity-id-identity`): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
-`profile.Accept` and `Entity.ProfileRef`; the embedded schemas follow the draft spec branch and are re-pinned when it
-merges.
+Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
+`profile.Accept` and `Entity.ProfileRef`. Schema pin: `07795cb`, the dp1#72 merge commit.
 
 ### Changed
 
