@@ -61,6 +61,11 @@ type Entity struct {
 // following a ref on an entry without one, and documents validated against the channels
 // extension's v1.1.0 Entity can still carry one). Key is not consulted: a person without a
 // verification key still has an identity.
+//
+// ProfileRef deliberately never surfaces the legacy shape (a Key and a Ref but no ID): the
+// v1.2.0 schema refuses it outright on validated paths, and on the unchecked channels path it
+// must not be followed. Only a caller that holds such an entity from cached pre-id data may
+// pass it to profile.Accept directly, which still matches it by key (acceptLegacyKeyOnly).
 func (e Entity) ProfileRef() (string, bool) {
 	if e.Ref == "" || !IsUUID(e.ID) {
 		return "", false

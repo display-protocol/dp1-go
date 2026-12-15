@@ -350,6 +350,10 @@ func Accept(raw []byte, entry identity.Entity, opts Options) (*Acceptance, error
 // an entry with a key and no id at all is matched the old way. An entry with any id, UUID or
 // not, never takes this path. The profile itself must still satisfy the new schema.
 //
+// Reachability: no ParseAndValidate* path returns such an entry (the schema refuses ref without
+// id) and [identity.Entity.ProfileRef] does not surface it, so only a caller that holds an
+// entry from cached pre-id data and calls Accept directly reaches this branch.
+//
 // Remove this function and its two uses in [Accept] one release after Feral File has
 // republished its documents with an id (design note 2026-12-15 §8).
 func acceptLegacyKeyOnly(entry identity.Entity) bool {
