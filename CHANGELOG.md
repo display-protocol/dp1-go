@@ -3,9 +3,9 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
-## Unreleased
+## v0.12.0 — 2026-12-15
 
-Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
+Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged 2026-12-15, dp1-go#25): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
 `profile.Accept` and `Entity.ProfileRef`. Schema pin: `07795cb`, the dp1#72 merge commit.
 
 ### Changed
