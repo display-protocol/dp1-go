@@ -173,3 +173,43 @@ func TestRefManifest_entityRefRequiresID(t *testing.T) {
 		}
 	}
 }
+
+// A channel entity's slug is unchecked under the frozen v1.1.0 Entity, like its ref: a
+// signed channel carrying a non-string slug validates and verifies, and must still decode
+// (the base SDK read it), with the unusable slug dropped.
+func TestChannelEntitySlug_nonStringIgnored(t *testing.T) {
+	t.Parallel()
+	for name, slug := range map[string]any{
+		"object": map[string]any{"en": "alice"},
+		"number": 42,
+		"bool":   true,
+		"array":  []any{"alice"},
+	} {
+		_, priv, _ := ed25519.GenerateKey(nil)
+		entity := map[string]any{"name": "Alice", "slug": slug}
+		ch := map[string]any{
+			"id":        "385f79b6-a45f-4c1c-8080-e93a192adccc",
+			"slug":      "chan",
+			"title":     "Ch",
+			"version":   "1.0.0",
+			"created":   "2025-06-01T12:00:00Z",
+			"playlists": []string{"https://feed.example/p.json"},
+			"curators":  []any{entity},
+			"publisher": entity,
+		}
+		body, _ := json.Marshal(ch)
+		sig, err := sign.SignMultiEd25519(body, priv, playlist.RoleFeed, "2025-06-01T12:00:00Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch["signatures"] = []playlist.Signature{sig}
+		signed, _ := json.Marshal(ch)
+		out, err := dp1.ParseAndValidateChannel(signed)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if out.Curators[0].Slug != "" || out.Curators[0].Name != "Alice" || out.Publisher == nil || out.Publisher.Slug != "" {
+			t.Fatalf("%s: curator %+v publisher %+v", name, out.Curators[0], out.Publisher)
+		}
+	}
+}

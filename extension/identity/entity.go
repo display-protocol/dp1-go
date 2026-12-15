@@ -166,7 +166,7 @@ type Link struct {
 }
 
 // UnmarshalJSON reads "key", "id", "slug" and "ref" by their exact JSON names; every other member
-// decodes as with the default decoder. A "ref" that is not a JSON string is ignored rather
+// decodes as with the default decoder. A "ref" or "slug" that is not a JSON string is ignored rather
 // than failing the decode (see the comment at the ref branch below).
 //
 // ID, Key and Ref are what bind an entity to a Profile (profile.md §4.1-§4.3): a consumer
@@ -204,7 +204,7 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	// exact-key decoders in this module (PlaylistItem, DisplayPrefs, the provenance types)
 	// do: starting from zero would clear Key, ID, Slug and Ref alone on a partial decode. The sinks
 	// above keep a case variant from touching them either way.
-	for name, dst := range map[string]*string{"key": &e.Key, "id": &e.ID, "slug": &e.Slug} {
+	for name, dst := range map[string]*string{"key": &e.Key, "id": &e.ID} {
 		if raw, ok := members[name]; ok {
 			if err := json.Unmarshal(raw, dst); err != nil {
 				return err
@@ -221,6 +221,17 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	// it was a string field before Ref existed, so a non-string key already failed decode.
 	if raw, ok := members["ref"]; ok && isJSONString(raw) {
 		if err := json.Unmarshal(raw, &e.Ref); err != nil {
+			return err
+		}
+	}
+	// slug follows the same rule as ref, for the same reason: it is new in v1.2.0, so a
+	// channel's frozen v1.1.0 Entity never constrained it and a signed channel may carry
+	// {"slug":{"en":"alice"}} or a number. The v1.2.0 schemas hold the strict pattern;
+	// here a non-string slug is ignored so the decode never fails over optional metadata
+	// that the base SDK read without complaint. id and key stay strict: they were typed
+	// strings before this change.
+	if raw, ok := members["slug"]; ok && isJSONString(raw) {
+		if err := json.Unmarshal(raw, &e.Slug); err != nil {
 			return err
 		}
 	}

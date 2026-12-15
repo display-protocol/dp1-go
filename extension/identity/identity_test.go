@@ -61,6 +61,13 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 			t.Errorf("%s: receiver ref not kept: %+v %v", unusable, kept, err)
 		}
 	}
+	// slug follows ref: a non-string slug is ignored, and the receiver's value is kept.
+	for _, unusable := range []string{`{"name":"A","slug":{"en":"a"}}`, `{"name":"A","slug":5}`, `{"name":"A","slug":true}`, `{"name":"A","slug":["a"]}`, `{"name":"A","slug":null}`} {
+		kept := Entity{Slug: "kept"}
+		if err := json.Unmarshal([]byte(unusable), &kept); err != nil || kept.Slug != "kept" || kept.Name != "A" {
+			t.Errorf("%s: got %+v %v", unusable, kept, err)
+		}
+	}
 	for _, bad := range []string{`{"name":"A","key":5}`, `{"name":5}`, `[]`} {
 		if err := json.Unmarshal([]byte(bad), &e); err == nil {
 			t.Errorf("%s: expected error", bad)

@@ -23,7 +23,7 @@ merges.
 
 ### Added
 
-- `identity.Entity.Slug`, `identity.IsUUID`, `profile.NormalizeID`. `Entity` decodes `id` and `slug` by their exact names.
+- `identity.Entity.Slug`, `identity.IsUUID`, `profile.NormalizeID`. `Entity` decodes `id` and `slug` by their exact names; a non-string `slug` (possible only where no v1.2.0 schema checked it, such as channels) is ignored rather than failing the decode.
 
 ## v0.11.0 — 2026-12-12
 
