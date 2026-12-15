@@ -13,8 +13,8 @@
       "artists": [
         {
           "name": "Alice Example",
-          "ref": "https://alice.example.com/profile.json",
-          "key": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+          "key": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "ref": "https://alice.example.com/profile.json"
         }
       ]
     }
