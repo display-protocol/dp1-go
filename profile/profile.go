@@ -42,9 +42,9 @@ const (
 // Profile is one Profile document.
 //
 // Entity is the core Entity with ID required (a UUID, the subject's identity) and Key optional
-// (present when the subject signs their own profile), and without Role or Ref, both of which
-// the schema refuses: a profile carries no role (it follows from where a document names someone)
-// and profiles do not chain.
+// (the subject's verification key, whichever party signs the profile), and without Role or Ref,
+// both of which the schema refuses: a profile carries no role (it follows from where a document
+// names someone) and profiles do not chain.
 type Profile struct {
 	ProfileVersion string `json:"profileVersion"`
 	// Updated is the RFC 3339 time this version of the profile was written. It is inside the

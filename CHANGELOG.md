@@ -3,6 +3,10 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
+## Unreleased
+
+- Documentation: a Profile carries the subject's `key` whichever party signs it ([display-protocol/dp1#74](https://github.com/display-protocol/dp1/pull/74)). No behavior change.
+
 ## v0.12.0 — 2026-12-15
 
 Identity unification ([display-protocol/dp1#72](https://github.com/display-protocol/dp1/pull/72), merged 2026-12-15, dp1-go#25): `id` carries identity and `key` only verifies a signature. **Breaking** for callers of
