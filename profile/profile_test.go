@@ -147,6 +147,26 @@ func TestAccept_PublisherSigned(t *testing.T) {
 	}
 }
 
+// A profile carries the subject's key whichever party signs it. When only a trusted publisher
+// signed, the signer is judged as that publisher: entity.key is not compared with it (§4.3).
+func TestAccept_PublisherSignedProfileCarryingKey(t *testing.T) {
+	t.Parallel()
+	publisher, pubDID := ed25519Key(t)
+	_, subjectDID := ed25519Key(t)
+	raw := signed(t, subjectDID, ts, map[string]sign.Signer{RolePublisher: publisher})
+
+	for name, entryKey := range map[string]string{"entry without key": "", "entry with the subject's key": subjectDID} {
+		entry := identity.Entity{Name: "x", ID: testID, Key: entryKey}
+		acc, err := Accept(raw, entry, Options{TrustedPublishers: []string{pubDID}, Now: fixedNow})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if acc.Trust != TrustPublisher || acc.Signer != pubDID || acc.Profile.Entity.Key != subjectDID {
+			t.Fatalf("%s: got %v %q, key %q", name, acc.Trust, acc.Signer, acc.Profile.Entity.Key)
+		}
+	}
+}
+
 func TestAccept_SubjectPreferredOverPublisher(t *testing.T) {
 	t.Parallel()
 	subject, did := ed25519Key(t)

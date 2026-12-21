@@ -19,8 +19,7 @@ import (
 type Entity struct {
 	Name string `json:"name"`
 	// Key is a DID: the key whose signature on a Profile of this ID counts as the subject's
-	// own (profile.md §4.3). It is only a verification key, not the identity, and is absent
-	// when the subject does not sign their own Profile.
+	// own (profile.md §4.3). It is only a verification key, not the identity.
 	Key string `json:"key,omitempty"`
 	// ID is the identity of a named person: an individual, a group or an organization. A
 	// UUID (see [IsUUID]) is globally unique and the only form that may carry Ref; any other
