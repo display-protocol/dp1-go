@@ -3,6 +3,28 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
+## Unreleased
+
+Signature `ts` check and legacy `signature` against a trust set (DP-1 v1.2.0 §7.1.1 step 5, §7.1.2). Additive.
+
+### Added
+
+- `sign.CheckTs`, `sign.VerifyMultiSignaturesJSONAt`, `sign.MaxTsFutureSkew`, `sign.ErrTsInFuture`, `sign.ErrTsInvalid`:
+  the §7.1.1 SHOULD that a signature's `ts` is not more than ~5 minutes in the future. Opt-in: the existing verify
+  functions still do not read `ts`.
+- `sign.VerifyLegacySignatureJSON`, `sign.ErrNoLegacySignature`, `sign.ErrNoTrustedKeys`: verify a document's
+  deprecated top-level `signature` against caller-supplied Ed25519 keys and learn which one signed.
+- The four new sentinels are re-exported from the root package.
+
+### Changed
+
+- `sign.VerifyLegacyEd25519` returns an error for a public key that is not 32 bytes; it used to panic.
+
+### Not changed
+
+- `ecdsa-secp256k1` and `ecdsa-p256` still fail with `ErrUnsupportedAlg`: the spec names them without stating a
+  signature encoding or `kid` form.
+
 ## v0.13.0 — 2026-12-22
 
 Entity `alias` and item `renditions[]` ([display-protocol/dp1#66](https://github.com/display-protocol/dp1/pull/66), merged 2026-12-15, dp1-go#28).

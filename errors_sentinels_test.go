@@ -26,6 +26,10 @@ func TestSentinelsAreTheSameValues(t *testing.T) {
 		{"ErrUnsupportedAlg", ErrUnsupportedAlg, sign.ErrUnsupportedAlg},
 		{"ErrNoSignatures", ErrNoSignatures, sign.ErrNoSignatures},
 		{"ErrPayloadHashMismatch", ErrPayloadHashMismatch, sign.ErrPayloadHashMismatch},
+		{"ErrTsInFuture", ErrTsInFuture, sign.ErrTsInFuture},
+		{"ErrTsInvalid", ErrTsInvalid, sign.ErrTsInvalid},
+		{"ErrNoLegacySignature", ErrNoLegacySignature, sign.ErrNoLegacySignature},
+		{"ErrNoTrustedKeys", ErrNoTrustedKeys, sign.ErrNoTrustedKeys},
 	}
 	for _, c := range cases {
 		// Both directions. What a consumer writes is the first: errors.Is against the

@@ -18,6 +18,10 @@ var (
 	ErrUnsupportedAlg      = sign.ErrUnsupportedAlg
 	ErrNoSignatures        = sign.ErrNoSignatures
 	ErrPayloadHashMismatch = sign.ErrPayloadHashMismatch
+	ErrTsInFuture          = sign.ErrTsInFuture
+	ErrTsInvalid           = sign.ErrTsInvalid
+	ErrNoLegacySignature   = sign.ErrNoLegacySignature
+	ErrNoTrustedKeys       = sign.ErrNoTrustedKeys
 )
 
 // ErrorCode is a stable string for DP-1 §14 (player → UI) mapping where applicable,
