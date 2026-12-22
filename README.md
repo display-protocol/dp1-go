@@ -156,12 +156,46 @@ for _, r := range results {
 }
 ```
 
+#### Signature timestamps (`ts`)
+
+DP-1 §7.1.1 (Signature Verification, step 5): players SHOULD verify that `ts` is not future-dated
+beyond ~5 minutes of clock skew. The calls above do not look at `ts`; these do:
+
+- `sign.VerifyMultiSignaturesJSONAt(raw, now) ([]sign.SignatureResult, error)` — the Detailed call
+  plus the `ts` check on every entry whose signature verified. Such an entry's `Err` is
+  `sign.ErrTsInFuture` (more than `sign.MaxTsFutureSkew` ahead of `now`) or `sign.ErrTsInvalid`.
+- `sign.CheckTs(ts, now) error` — the check on one value.
+
+`ts` is not covered by the signature and the spec sets no maximum age, so this is a sanity check,
+not proof of when a signature was made.
+
+#### Legacy `signature` (v1.0.x, deprecated)
+
+A legacy signature names no key (§7.1.2), so it is verified against keys the caller trusts — from
+its trust store, the feed's JWKS, or a capsule root; the SDK does not fetch them.
+
+```go
+signer, err := sign.VerifyLegacySignatureJSON(raw, trusted) // trusted []ed25519.PublicKey
+switch {
+case err == nil:                                  // signer is the trusted key that signed raw
+case errors.Is(err, sign.ErrNoLegacySignature):   // no "signature" member to verify
+case errors.Is(err, sign.ErrNoTrustedKeys):       // empty trust set: caller configuration
+case errors.Is(err, sign.ErrSigInvalid):          // malformed, or no trusted key verifies it
+}
+```
+
+#### Not verified by this SDK
+
+`ecdsa-secp256k1` and `ecdsa-p256` are named by §7.1.1 and the schema, but the spec defines neither
+their signature encoding nor their `kid` form. No verifier is registered for them: an entry using
+one fails with `sign.ErrUnsupportedAlg`. `sign.RegisterVerifier` accepts a caller's own.
+
 #### Ed25519 (algorithm: `ed25519`)
 
 - `sign.SignMultiEd25519(raw, priv, role, ts)` — create v1.1+ signature with `did:key` kid.
 - `sign.VerifyMultiSignature(raw, sig)` — verify any supported algorithm (ed25519, eip191).
 - `sign.Ed25519DIDKey` / `sign.Ed25519PublicKeyFromDIDKey` — encode/decode W3C `did:key` for Ed25519 public keys.
-- Legacy v1.0.x: `sign.SignLegacyEd25519` / `sign.VerifyLegacyEd25519` — single `signature: ed25519:<hex>` field.
+- Legacy v1.0.x: `sign.SignLegacyEd25519` / `sign.VerifyLegacyEd25519` — single `signature: ed25519:<hex>` field, one key. Against a trust set: `sign.VerifyLegacySignatureJSON` (above).
 
 #### Ethereum EIP-191 (algorithm: `eip191`)
 
@@ -197,7 +231,7 @@ err = sign.VerifyMultiSignature(raw, sig)
 - `sign.VerifyPlaylistSignatures` / `sign.VerifyPlaylistGroupSignatures` / `sign.VerifyChannelSignatures` — equivalent wrappers for clarity.
 - Documents can mix Ed25519 and Ethereum signatures; each is verified independently.
 
-**Replay protections:** Cross-document replay prevented by `payload_hash`. Cross-chain and temporal replay not enforced (see package docs).
+**Replay protections:** Cross-document replay prevented by `payload_hash`. Cross-chain replay is not prevented; `ts` is checked only by `sign.VerifyMultiSignaturesJSONAt` / `sign.CheckTs`, and only against the future (see package docs).
 
 ### Display merge (`github.com/display-protocol/dp1-go/merge`)
 

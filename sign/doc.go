@@ -38,8 +38,11 @@ where the identity (address) and content (payload_hash) are the meaningful bindi
 Applications requiring explicit chain-binding should validate the chainId from the kid field
 or use EIP-712 structured data (future extension).
 
-Temporal replay: NOT PREVENTED. The ts field indicates signature time but freshness is not
-enforced by the SDK. Applications should validate timestamp requirements based on their use case.
+Temporal replay: NOT PREVENTED. The ts field is not covered by the signature (§7.1 strips the
+whole "signatures" array before hashing), and the spec sets no maximum age. What the spec does
+ask (§7.1.1, Signature Verification step 5: players SHOULD verify ts is not future-dated beyond
+~5 minutes of clock skew) is available as [CheckTs] and [VerifyMultiSignaturesJSONAt]; the other
+verify functions do not look at ts. Freshness beyond that is the application's policy.
 
 # Multi-Signature Documents (v1.1+)
 
@@ -70,8 +73,23 @@ Extensions can add custom algorithms via [RegisterVerifier] and [Verifier] inter
 
 # Legacy v1.0.x Single Signature
 
-The legacy single-signature format (top-level "signature" field with "ed25519:<hex>" value)
-uses the same digest pipeline. See [VerifyPlaylistLegacy] for v1.0.x verification.
+The legacy single-signature format (top-level "signature" field with "ed25519:<hex>" value,
+DP-1 §7.1.2, deprecated) uses the same digest pipeline. It names no key, so it is verified
+against keys the caller already trusts: [VerifyLegacySignatureJSON] takes the document and a
+trust set and returns the trusted key that signed; [VerifyLegacyEd25519] checks one signature
+string against one key. Where the trusted keys come from (trust store, JWKS, capsule root) is
+the caller's.
+
+# What Is Not Verified Here
+
+DP-1 §7.1.1 and the schema also name the algorithms "ecdsa-secp256k1" and "ecdsa-p256", but the
+spec states neither their signature encoding nor their kid form, so no verifier is registered
+and such an entry fails with [ErrUnsupportedAlg]. A consumer that has an agreed encoding can
+supply one through [RegisterVerifier].
+
+Which signatures a document needs (§7.1.1 step 1: at least one "feed" or "curator"), whether
+"signatures" or the legacy "signature" is consulted (§7.1.3), and whether an unsigned document
+is allowed are the consumer's policy, built on the per-entry results these functions return.
 
 # References
 

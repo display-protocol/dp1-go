@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/display-protocol/dp1-go/extension/identity"
+	"github.com/display-protocol/dp1-go/internal/rfc3339"
 	"github.com/display-protocol/dp1-go/internal/validate"
 	"github.com/display-protocol/dp1-go/playlist"
 	"github.com/display-protocol/dp1-go/sign"
@@ -98,34 +99,7 @@ func (p *Profile) UnmarshalJSON(data []byte) error {
 // (23:59:60Z → 00:00:00Z the next day), as Go's time has no leap seconds; it is accepted only
 // where RFC 3339 allows one, at 23:59 UTC.
 func (p *Profile) UpdatedTime() (time.Time, error) {
-	return parseRFC3339(p.Updated)
-}
-
-func parseRFC3339(s string) (time.Time, error) {
-	b := []byte(s)
-	// "YYYY-MM-DDTHH:MM:SS" is fixed-width in RFC 3339, so the separator is byte 10 and the
-	// seconds are bytes 17–18; anything shorter is left for time.Parse to refuse.
-	if len(b) > 10 && b[10] == 't' {
-		b[10] = 'T'
-	}
-	if n := len(b); n > 0 && b[n-1] == 'z' {
-		b[n-1] = 'Z'
-	}
-	leap := len(b) >= 19 && string(b[17:19]) == "60"
-	if leap {
-		b[17], b[18] = '5', '9'
-	}
-	t, err := time.Parse(time.RFC3339, string(b))
-	if err != nil {
-		return time.Time{}, err
-	}
-	if leap {
-		if u := t.UTC(); u.Hour() != 23 || u.Minute() != 59 {
-			return time.Time{}, fmt.Errorf("parsing time %q: leap second not at 23:59 UTC", s)
-		}
-		t = t.Add(time.Second)
-	}
-	return t, nil
+	return rfc3339.Parse(p.Updated)
 }
 
 // NormalizeID returns the form in which two identities are compared (profile.md §4.2 condition
