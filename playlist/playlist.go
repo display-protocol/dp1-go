@@ -99,6 +99,16 @@ type PlaylistItem struct {
 	Provenance *ProvenanceBlock `json:"provenance,omitempty"`
 
 	// Playlists extension only (ParseAndValidatePlaylistWithPlaylistsExtension); not in core schema.
+
+	// Renditions lists other encodings or deliveries of the work Source presents, such as an
+	// HLS stream (§3.9). Source stays required and is the default.
+	//
+	// Held as raw JSON, like InlineManifest and for the same reasons: core DP-1 does not
+	// describe the member, so a core-only parse must accept any value and keep it, and the
+	// extension allows members a [Rendition] has no field for, which re-encoding a typed
+	// slice would drop from the signed payload. Use ParseRenditions to read it.
+	Renditions json.RawMessage `json:"renditions,omitempty"`
+
 	Note *playlists.Note `json:"note,omitempty"`
 	// DisplayAt is an optional ISO 8601 scheduling datetime (§3.5.2; date-only not accepted).
 	// Nil means the field is absent (evergreen when displayAt scheduling is active). A non-nil pointer
@@ -191,6 +201,8 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 		// Sinks for case-variant "Override" / "InlineManifest"; exact members are taken below.
 		Override       json.RawMessage `json:"override"`
 		InlineManifest json.RawMessage `json:"inlineManifest"`
+		// Sink for a case-variant "Renditions"; the exact member is taken below.
+		Renditions json.RawMessage `json:"renditions"`
 		// Sink for a case-variant "Provenance"; the exact member is decoded below.
 		Provenance json.RawMessage `json:"provenance"`
 	}{item: item(*it)}
@@ -249,6 +261,9 @@ func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
 	if raw, ok := members["inlineManifest"]; ok {
 		it.InlineManifest = append(json.RawMessage(nil), raw...)
 	}
+	if raw, ok := members["renditions"]; ok {
+		it.Renditions = append(json.RawMessage(nil), raw...)
+	}
 
 	if raw, ok := members["contentRating"]; ok {
 		it.ContentRating = nil
@@ -292,6 +307,54 @@ func (it PlaylistItem) ParseInlineManifest() (*refmanifest.Manifest, error) {
 		return nil, fmt.Errorf("playlist: decode inlineManifest: %w", err)
 	}
 	return &m, nil
+}
+
+// Rendition is another encoding or delivery of the work an item presents (playlists extension
+// §3.9).
+type Rendition struct {
+	// URI is the absolute URI of the rendition.
+	URI string `json:"uri"`
+	// MediaType is the media type of what URI serves ("type/subtype", parameters allowed),
+	// e.g. "application/vnd.apple.mpegurl" for HLS.
+	MediaType string `json:"mediaType"`
+}
+
+// UnmarshalJSON takes "uri" and "mediaType" by their exact names: the schema permits other
+// members, so a "URI" beside "uri" validates and must not replace it.
+func (r *Rendition) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members == nil { // JSON null: a no-op, as for any struct.
+		return nil
+	}
+	out := *r
+	if err := decodeExactStrings(members, map[string]*string{
+		"uri":       &out.URI,
+		"mediaType": &out.MediaType,
+	}); err != nil {
+		return err
+	}
+	*r = out
+	return nil
+}
+
+// ParseRenditions decodes the item's renditions (§3.9), in the producer's order of preference.
+//
+// Returns (nil, nil) when the field is absent or JSON null. Decode only: the bytes are
+// schema-checked when the playlist was parsed with the playlists extension (or by fields); on
+// the core-only path they are whatever the document carried, and an error here is how a
+// misshapen value surfaces.
+func (it PlaylistItem) ParseRenditions() ([]Rendition, error) {
+	if len(it.Renditions) == 0 || string(it.Renditions) == "null" {
+		return nil, nil
+	}
+	var r []Rendition
+	if err := json.Unmarshal(it.Renditions, &r); err != nil {
+		return nil, fmt.Errorf("playlist: decode renditions: %w", err)
+	}
+	return r, nil
 }
 
 // DisplayPrefs controls how a player renders an item (see DP-1 §4).

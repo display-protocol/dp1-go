@@ -124,7 +124,7 @@ var (
 		"note", "curators", "summary", "openAt", "coverImage", "dynamicQuery", "links",
 		"visibility", "satellites",
 	}
-	playlistsExtensionItemFields = []string{"note", "displayAt", "inlineManifest"}
+	playlistsExtensionItemFields = []string{"note", "displayAt", "inlineManifest", "renditions"}
 	contentRatingItemFields      = []string{"contentRating", "contentReasons"}
 )
 

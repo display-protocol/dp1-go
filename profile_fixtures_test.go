@@ -10,8 +10,9 @@ import (
 )
 
 // dp1#68 fixtures (testdata/README.md): every profile under testdata/profiles MUST validate and
-// every one under testdata/profiles/rejected MUST be refused (profile.md §7); the item fixtures
-// exercise Entity.ref through the playlists extension's $ref to the core v1.2.0 Entity.
+// every one under testdata/profiles/rejected MUST be refused (profile.md §7). Item fixtures are
+// the spec's playlists-extension examples (Entity.ref, Entity.alias, renditions): every file
+// under testdata/items is accepted and every one under testdata/items/rejected is refused.
 func fixtureFiles(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join("testdata", dir, "*.json"))
@@ -68,7 +69,7 @@ func TestParseAndValidateProfile_DecodeError(t *testing.T) {
 	}
 }
 
-func TestEntityRefItemFixtures(t *testing.T) {
+func TestItemFixtures(t *testing.T) {
 	t.Parallel()
 	for name, b := range fixtureFiles(t, "items") {
 		if err := validate.PlaylistItemWithPlaylistsExtension(b); err != nil {

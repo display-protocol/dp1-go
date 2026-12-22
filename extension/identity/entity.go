@@ -17,7 +17,15 @@ import (
 // fallen behind the spec's own Entity consolidation (which had already folded the older,
 // artist-only "Artist" shape into this one) even before #55.
 type Entity struct {
+	// Name is the full name. It is also what to display when Alias is empty. Required, may be
+	// empty.
 	Name string `json:"name"`
+	// Alias is the display name: the name the person or organization goes by (Ref Manifest
+	// §4.2). Display Alias, else Name, else Key. A label, never an identity.
+	//
+	// The schemas require a non-empty string. Only paths that validate no Entity (core
+	// playlist curators) can carry anything else, and there it decodes as absent.
+	Alias string `json:"alias,omitempty"`
 	// Key is a DID: the key whose signature on a Profile of this ID counts as the subject's
 	// own (profile.md §4.3). It is only a verification key, not the identity.
 	Key string `json:"key,omitempty"`
@@ -164,9 +172,9 @@ type Link struct {
 	Authors []Entity `json:"authors,omitempty"`
 }
 
-// UnmarshalJSON reads "key", "id", "slug" and "ref" by their exact JSON names; every other member
-// decodes as with the default decoder. A "ref" or "slug" that is not a JSON string is ignored rather
-// than failing the decode (see the comment at the ref branch below).
+// UnmarshalJSON reads "alias", "key", "id", "slug" and "ref" by their exact JSON names; every other member
+// decodes as with the default decoder. A "ref", "slug" or "alias" that is not a JSON string is ignored
+// rather than failing the decode (see the comment at the ref branch below).
 //
 // ID, Key and Ref are what bind an entity to a Profile (profile.md §4.1-§4.3): a consumer
 // follows Ref only beside a UUID ID, and accepts the profile only when its entity.id equals
@@ -187,10 +195,11 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	shadow := struct {
 		*plain
 		// Sinks: a case-variant key lands here, never in the typed fields; exact keys follow.
-		Key  json.RawMessage `json:"key"`
-		ID   json.RawMessage `json:"id"`
-		Slug json.RawMessage `json:"slug"`
-		Ref  json.RawMessage `json:"ref"`
+		Alias json.RawMessage `json:"alias"`
+		Key   json.RawMessage `json:"key"`
+		ID    json.RawMessage `json:"id"`
+		Slug  json.RawMessage `json:"slug"`
+		Ref   json.RawMessage `json:"ref"`
 	}{plain: (*plain)(e)}
 	if err := json.Unmarshal(data, &shadow); err != nil {
 		return err
@@ -201,7 +210,7 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	}
 	// An absent member keeps the receiver's value, as encoding/json does and as the other
 	// exact-key decoders in this module (PlaylistItem, DisplayPrefs, the provenance types)
-	// do: starting from zero would clear Key, ID, Slug and Ref alone on a partial decode. The sinks
+	// do: starting from zero would clear Alias, Key, ID, Slug and Ref alone on a partial decode. The sinks
 	// above keep a case variant from touching them either way.
 	for name, dst := range map[string]*string{"key": &e.Key, "id": &e.ID} {
 		if raw, ok := members[name]; ok {
@@ -231,6 +240,13 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	// strings before this change.
 	if raw, ok := members["slug"]; ok && isJSONString(raw) {
 		if err := json.Unmarshal(raw, &e.Slug); err != nil {
+			return err
+		}
+	}
+	// alias, like slug, was an unknown member of any type before it was typed, and core-only
+	// playlist parsing validates no Entity: ignore a non-string there instead of failing.
+	if raw, ok := members["alias"]; ok && isJSONString(raw) {
+		if err := json.Unmarshal(raw, &e.Alias); err != nil {
 			return err
 		}
 	}

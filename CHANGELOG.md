@@ -5,7 +5,22 @@ compatibility; every break is listed here with the migration.
 
 ## Unreleased
 
-- Documentation: a Profile carries the subject's `key` whichever party signs it ([display-protocol/dp1#74](https://github.com/display-protocol/dp1/pull/74)). No behavior change.
+Entity `alias` and item `renditions[]` ([display-protocol/dp1#66](https://github.com/display-protocol/dp1/pull/66)).
+Schema pin: `b0ea9c1`.
+
+### Added
+
+- `identity.Entity.Alias`, the display name; `Name` is the full name. Consumers show `Alias`, else `Name`, else `Key`.
+- `playlist.PlaylistItem.Renditions` (raw JSON, kept verbatim), `playlist.Rendition` and `PlaylistItem.ParseRenditions()`.
+
+### Changed
+
+- An `alias` that is not a non-empty string is now refused in ref manifests (inline ones included), playlists-extension
+  curators and note authors, and channel curators and publisher.
+- A `renditions` member that is not a non-empty array of `{uri, mediaType}` is now refused by the playlists-extension
+  parsers and for `dynamicQuery` items; `ParseAndValidatePlaylistByFields` chooses the extension when an item carries it.
+  Core-only parsing still accepts and keeps any value.
+- Documentation: a Profile carries the subject's `key` whichever party signs it ([display-protocol/dp1#74](https://github.com/display-protocol/dp1/pull/74)).
 
 ## v0.12.0 — 2026-12-15
 
