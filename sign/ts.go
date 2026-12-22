@@ -2,8 +2,9 @@ package sign
 
 import (
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/display-protocol/dp1-go/internal/rfc3339"
 )
 
 // MaxTsFutureSkew is how far ahead of the verifier's clock a signature's ts may be before it is
@@ -24,15 +25,17 @@ const MaxTsFutureSkew = 5 * time.Minute
 //
 // ts is read as the schema types it (signatures[].ts, format date-time, i.e. RFC 3339), which is
 // wider than the one form the spec prose shows (YYYY-MM-DDTHH:MM:SSZ): a numeric UTC offset,
-// fractional seconds, lowercase "t"/"z" and a leap second (:60) are all schema-valid and are all
-// accepted. The comparison is on the instant, so an offset form is compared correctly.
+// fractional seconds, lowercase "t"/"z" and a leap second (:60, only at 23:59 UTC, where one can
+// occur) are all schema-valid and are all accepted. It is the same parser the profile package
+// reads a profile's updated with. The comparison is on the instant, so an offset form is
+// compared correctly.
 //
 // ts is not covered by the signature (§7.1 strips the whole "signatures" array before hashing;
 // the spec: timestamps "are not enforced cryptographically"). Anyone who can alter the document
 // can alter ts, so this check catches a signer with a wrong clock or a careless forgery, and
 // proves nothing about when a signature was really made.
 func CheckTs(ts string, now time.Time) error {
-	at, err := parseTs(ts)
+	at, err := rfc3339.Parse(ts)
 	if err != nil {
 		return fmt.Errorf("%w: %q", ErrTsInvalid, ts)
 	}
@@ -41,33 +44,6 @@ func CheckTs(ts string, now time.Time) error {
 			ErrTsInFuture, at.UTC().Format(time.RFC3339), MaxTsFutureSkew, now.UTC().Format(time.RFC3339))
 	}
 	return nil
-}
-
-// parseTs parses an RFC 3339 date-time as JSON Schema's "date-time" format admits it.
-//
-// time.Parse(time.RFC3339) alone is narrower than the format in two ways a signer may
-// legitimately use, and refusing them would make a schema-valid entry look invalid:
-//
-//   - RFC 3339 §5.6 allows lowercase "t" and "z"; Go wants them uppercase. A date-time has no
-//     other letters, so uppercasing the whole string is exact.
-//   - RFC 3339 allows a leap second, seconds == 60; Go refuses it. It is read as the last second
-//     of that minute plus one second, which is the instant it denotes. Go checks the field ranges
-//     before it reports that failure, so the fallback is reached only for an otherwise valid value.
-func parseTs(ts string) (time.Time, error) {
-	s := strings.ToUpper(ts)
-	// time.Parse accepts fractional seconds on input even though the layout names none.
-	at, err := time.Parse(time.RFC3339, s)
-	if err == nil {
-		return at, nil
-	}
-	// "YYYY-MM-DDTHH:MM:60…": the seconds field sits at a fixed offset in every RFC 3339 form.
-	const secAt = len("2006-01-02T15:04:")
-	if len(s) >= secAt+2 && s[secAt:secAt+2] == "60" {
-		if at, err2 := time.Parse(time.RFC3339, s[:secAt]+"59"+s[secAt+2:]); err2 == nil {
-			return at.Add(time.Second), nil
-		}
-	}
-	return time.Time{}, err
 }
 
 // VerifyMultiSignaturesJSONAt verifies every entry of a document's top-level "signatures" array

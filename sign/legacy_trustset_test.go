@@ -147,7 +147,7 @@ func TestVerifyLegacySignatureJSON_errors(t *testing.T) {
 	}
 
 	// Not a JSON object: a plain error, none of the sentinels.
-	for _, raw := range []string{`not json`, `[1,2]`, `"x"`} {
+	for _, raw := range []string{`not json`, `[1,2]`, `"x"`, `null`, `42`} {
 		_, err := VerifyLegacySignatureJSON([]byte(raw), trusted)
 		if err == nil || errors.Is(err, ErrSigInvalid) || errors.Is(err, ErrNoLegacySignature) {
 			t.Errorf("%s: %v, want a plain decode error", raw, err)
@@ -165,6 +165,47 @@ func TestVerifyLegacySignatureJSON_errors(t *testing.T) {
 		if err == nil || signer != nil || errors.Is(err, ErrSigInvalid) {
 			t.Errorf("%s: signer=%v err=%v, want a plain key-length error", name, signer, err)
 		}
+	}
+}
+
+// The document-level call decodes once and hashes the decoded form; that must be the very digest
+// signingDigest(raw) yields, or the two legacy verifiers would disagree on one document. Checked
+// on members whose order, escaping and number spelling JCS has to normalise.
+func TestSigningDigestOfDecoded_matchesSigningDigest(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		`{"dpVersion":"1.0.0","title":"x","items":[]}`,
+		`{"z":1,"a":{"y":[1.0,2e3,"\u00e9"],"b":null},"signature":"ed25519:00","signatures":[{"alg":"ed25519"}]}`,
+		`{ "title" : "sp aces" , "n" : 1E2 , "signature" : null }`,
+		`{}`,
+	} {
+		want, err := signingDigest([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := decodeTopLevel([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := signingDigestOfDecoded(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: decoded digest %x, want %x", raw, got, want)
+		}
+	}
+}
+
+// Both legacy verifiers accept the same document and key.
+func TestLegacyVerifiersAgree(t *testing.T) {
+	t.Parallel()
+	signed, pub, legacy := legacySignedDoc(t)
+	if err := VerifyLegacyEd25519(signed, legacy, pub); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyLegacySignatureJSON(signed, []ed25519.PublicKey{pub}); err != nil {
+		t.Fatal(err)
 	}
 }
 

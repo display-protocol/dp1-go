@@ -9,13 +9,22 @@ import (
 	jcspkg "github.com/display-protocol/dp1-go/jcs"
 )
 
-// stripSignatureFields returns JSON identical to raw but without top-level
-// "signature" or "signatures" keys (DP-1 §7.1).
-func stripSignatureFields(raw []byte) ([]byte, error) {
+// decodeTopLevel decodes raw into its top-level members, leaving every value as raw bytes. This
+// is the one whole-document JSON parse a verification needs: code that has to read a top-level
+// member and also hash the document decodes once here and passes the map on, rather than
+// handing raw to a second function that parses it again (on a multi-megabyte playlist each such
+// parse is tens of milliseconds).
+func decodeTopLevel(raw []byte) (map[string]json.RawMessage, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("strip signatures: %w", err)
 	}
+	return m, nil
+}
+
+// marshalStripped removes the top-level "signature" and "signatures" members from m (DP-1 §7.1)
+// and re-encodes it. It modifies m.
+func marshalStripped(m map[string]json.RawMessage) ([]byte, error) {
 	delete(m, "signature")
 	delete(m, "signatures")
 	out, err := json.Marshal(m)
@@ -25,6 +34,16 @@ func stripSignatureFields(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
+// stripSignatureFields returns JSON identical to raw but without top-level
+// "signature" or "signatures" keys (DP-1 §7.1).
+func stripSignatureFields(raw []byte) ([]byte, error) {
+	m, err := decodeTopLevel(raw)
+	if err != nil {
+		return nil, err
+	}
+	return marshalStripped(m)
+}
+
 // canonicalPayload is JCS( strip(signature fields)(raw) ) — UTF-8, no trailing LF.
 func canonicalPayload(raw []byte) ([]byte, error) {
 	stripped, err := stripSignatureFields(raw)
@@ -32,6 +51,16 @@ func canonicalPayload(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	return jcspkg.Transform(stripped)
+}
+
+// digestOfCanonical is SHA-256(canon + LF): the §7.1 digest of an already canonicalized payload.
+func digestOfCanonical(canon []byte) [32]byte {
+	h := sha256.New()
+	h.Write(canon)
+	h.Write([]byte{'\n'})
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum
 }
 
 // signingMessage is JCS(strip) + LF (DP-1 §7.1 octets hashed for Ed25519).
@@ -54,6 +83,22 @@ func signingDigest(raw []byte) ([32]byte, error) {
 		return zero, err
 	}
 	return sha256.Sum256(msg), nil
+}
+
+// signingDigestOfDecoded is [signingDigest] for a document already decoded with
+// [decodeTopLevel]: the same 32 bytes signingDigest(raw) yields, without parsing raw again. It
+// strips the signature members from m in place, so read them before calling it.
+func signingDigestOfDecoded(m map[string]json.RawMessage) ([32]byte, error) {
+	var zero [32]byte
+	stripped, err := marshalStripped(m)
+	if err != nil {
+		return zero, err
+	}
+	canon, err := jcspkg.Transform(stripped)
+	if err != nil {
+		return zero, err
+	}
+	return digestOfCanonical(canon), nil
 }
 
 // documentDigest is the single DP-1 §7.1 value that every signature entry in one document is

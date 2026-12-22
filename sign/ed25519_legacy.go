@@ -65,7 +65,8 @@ func VerifyLegacyEd25519(rawPlaylistJSON []byte, legacySig string, pub ed25519.P
 //
 // The document verifies when any one key in trusted verifies the signature; signer is that key
 // (the first in trusted order — an Ed25519 signature verifies under one key only, so order does
-// not change the answer). The digest is computed once, whatever the size of the trust set.
+// not change the answer). The document is parsed and canonicalized once, whatever the size of the
+// trust set.
 //
 // Errors, each classifiable with errors.Is:
 //   - [ErrNoLegacySignature]: the document has no "signature" member, or it is null or "".
@@ -83,9 +84,16 @@ func VerifyLegacyEd25519(rawPlaylistJSON []byte, legacySig string, pub ed25519.P
 // caller's sequencing — verify the array with [VerifyMultiSignaturesJSONDetailed] or
 // [VerifyMultiSignaturesJSONAt], and call this for the legacy field when the policy wants it.
 func VerifyLegacySignatureJSON(rawSignedJSON []byte, trusted []ed25519.PublicKey) (signer ed25519.PublicKey, err error) {
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(rawSignedJSON, &envelope); err != nil {
+	// The one parse of the document: the signature is read from it and the digest is computed
+	// from it below. Decoding here and then calling signingDigest(rawSignedJSON) would parse a
+	// multi-megabyte playlist twice.
+	envelope, err := decodeTopLevel(rawSignedJSON)
+	if err != nil {
 		return nil, err
+	}
+	if envelope == nil {
+		// JSON null decodes into a nil map without error; it is not a document.
+		return nil, fmt.Errorf("strip signatures: document is not a JSON object")
 	}
 	rawSig, ok := envelope["signature"]
 	if !ok || string(rawSig) == "null" {
@@ -110,7 +118,7 @@ func VerifyLegacySignatureJSON(rawSignedJSON []byte, trusted []ed25519.PublicKey
 	if err != nil {
 		return nil, err
 	}
-	digest, err := signingDigest(rawSignedJSON)
+	digest, err := signingDigestOfDecoded(envelope)
 	if err != nil {
 		return nil, err
 	}

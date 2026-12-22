@@ -46,6 +46,11 @@ func TestCheckTs(t *testing.T) {
 		{"month 13", "2026-13-01T00:00:00Z", ErrTsInvalid},
 		{"seconds 61", "2026-12-22T12:00:61Z", ErrTsInvalid},
 		{"leap second with bad hour", "2026-12-22T25:00:60Z", ErrTsInvalid},
+		// A leap second exists only at 23:59 UTC; anywhere else it is not a time.
+		{"leap second mid-day", "2026-06-15T10:30:60Z", ErrTsInvalid},
+		{"leap second at 23:59 local, not UTC", "2016-12-31T23:59:60+07:00", ErrTsInvalid},
+		{"leap second at 23:59 UTC written with an offset", "2017-01-01T06:59:60+07:00", nil},
+		{"leap second with fraction", "2016-12-31T23:59:60.5Z", nil},
 	}
 	for _, c := range cases {
 		err := CheckTs(c.ts, now)
@@ -58,19 +63,6 @@ func TestCheckTs(t *testing.T) {
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: CheckTs(%q) = %v, want %v", c.name, c.ts, err, c.want)
 		}
-	}
-}
-
-// A leap second is read as the instant it denotes, not as an approximation that could move it
-// across the skew boundary.
-func TestParseTs_leapSecondIsTheNextSecond(t *testing.T) {
-	t.Parallel()
-	got, err := parseTs("2016-12-31T23:59:60Z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := time.Date(2017, 1, 1, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
-		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 
