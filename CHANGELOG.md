@@ -3,10 +3,10 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
-## Unreleased
+## v0.13.0 — 2026-12-22
 
-Entity `alias` and item `renditions[]` ([display-protocol/dp1#66](https://github.com/display-protocol/dp1/pull/66)).
-Schema pin: `b0ea9c1`.
+Entity `alias` and item `renditions[]` ([display-protocol/dp1#66](https://github.com/display-protocol/dp1/pull/66), merged 2026-12-15, dp1-go#28).
+Schema pin: `b0ea9c1`, the dp1#74 merge commit.
 
 ### Added
 
