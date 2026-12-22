@@ -577,6 +577,9 @@ func clonePlaylist(p *Playlist) *Playlist {
 		if len(c.Items[i].InlineManifest) > 0 {
 			c.Items[i].InlineManifest = append(json.RawMessage(nil), c.Items[i].InlineManifest...)
 		}
+		if len(c.Items[i].Renditions) > 0 {
+			c.Items[i].Renditions = append(json.RawMessage(nil), c.Items[i].Renditions...)
+		}
 		if c.Items[i].DisplayAt != nil {
 			s := *c.Items[i].DisplayAt
 			c.Items[i].DisplayAt = &s
