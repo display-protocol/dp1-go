@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/display-protocol/dp1-go/internal/exactjson"
+
 	"github.com/display-protocol/dp1-go/extension/channels"
 	"github.com/display-protocol/dp1-go/extension/playlists"
 	"github.com/display-protocol/dp1-go/internal/validate"
@@ -56,6 +58,9 @@ var (
 // playlist.Playlist deliberately does not have — see the comment on Playlist.Visibility for why
 // one would be promoted into structs that embed Playlist and take over their decoding.
 func decodePlaylist(data []byte) (*playlist.Playlist, error) {
+	// Exact member names at every depth. The sinks and exact-key lookups below predate this and
+	// now only settle duplicate members and the leniency for "satellites".
+	data = exactjson.Filter(data, (*playlist.Playlist)(nil))
 	type shadow playlist.Playlist
 	var s struct {
 		shadow
@@ -247,7 +252,7 @@ func ParseAndValidatePlaylistGroup(data []byte) (*playlistgroup.Group, error) {
 		return nil, CodeFromPlaylistGroupValidation(err)
 	}
 	var g playlistgroup.Group
-	if err := json.Unmarshal(data, &g); err != nil {
+	if err := exactjson.Unmarshal(data, &g); err != nil {
 		return nil, WithCode(CodePlaylistGroupInvalid, fmt.Errorf("dp1: decode playlist-group: %w", err))
 	}
 	return &g, nil
@@ -259,7 +264,7 @@ func ParseAndValidateRefManifest(data []byte) (*refmanifest.Manifest, error) {
 		return nil, CodeFromRefManifestValidation(err)
 	}
 	var m refmanifest.Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
+	if err := exactjson.Unmarshal(data, &m); err != nil {
 		return nil, WithCode(CodeRefManifestInvalid, fmt.Errorf("dp1: decode ref manifest: %w", err))
 	}
 	return &m, nil
@@ -271,7 +276,7 @@ func ParseAndValidateChannel(data []byte) (*channels.Channel, error) {
 		return nil, CodeFromChannelValidation(err)
 	}
 	var ch channels.Channel
-	if err := json.Unmarshal(data, &ch); err != nil {
+	if err := exactjson.Unmarshal(data, &ch); err != nil {
 		return nil, WithCode(CodeChannelInvalid, fmt.Errorf("dp1: decode channel: %w", err))
 	}
 	return &ch, nil
@@ -289,7 +294,7 @@ func ParseAndValidateProfile(data []byte) (*profile.Profile, error) {
 		return nil, CodeFromProfileValidation(err)
 	}
 	var p profile.Profile
-	if err := json.Unmarshal(data, &p); err != nil {
+	if err := exactjson.Unmarshal(data, &p); err != nil {
 		return nil, WithCode(CodeProfileInvalid, fmt.Errorf("dp1: decode profile: %w", err))
 	}
 	return &p, nil

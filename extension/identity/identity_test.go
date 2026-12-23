@@ -28,10 +28,10 @@ func TestEntity_UnmarshalExactKeyAndRef(t *testing.T) {
 	cases := map[string]struct {
 		in, key, ref string
 	}{
-		"exact":             {`{"name":"A","key":"did:key:zA","ref":"https://a/p.json"}`, "did:key:zA", "https://a/p.json"},
-		"variant after":     {`{"name":"A","key":"did:key:zA","Key":"did:key:zM","ref":"https://a/p.json","REF":"https://m"}`, "did:key:zA", "https://a/p.json"},
-		"variant only":      {`{"name":"A","Key":"did:key:zM","Ref":"https://m"}`, "", ""},
-		"other fields fold": {`{"Name":"A","key":"k"}`, "k", ""},
+		"exact":            {`{"name":"A","key":"did:key:zA","ref":"https://a/p.json"}`, "did:key:zA", "https://a/p.json"},
+		"variant after":    {`{"name":"A","key":"did:key:zA","Key":"did:key:zM","ref":"https://a/p.json","REF":"https://m"}`, "did:key:zA", "https://a/p.json"},
+		"variant only":     {`{"name":"A","Key":"did:key:zM","Ref":"https://m"}`, "", ""},
+		"other fields too": {`{"name":"A","Name":"M","key":"k"}`, "k", ""},
 	}
 	for name, c := range cases {
 		var e Entity

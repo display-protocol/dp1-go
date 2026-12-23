@@ -5,6 +5,20 @@ compatibility; every break is listed here with the migration.
 
 ## Unreleased
 
+### Fixed
+
+- **A member whose name differs only in case is no longer read as the DP-1 member.** `encoding/json` folds case, so
+  `{"source":"https://a","SOURCE":"file:///x"}` passed the schema on `source`, verified, and handed Go code
+  `file:///x`. Such a member is now what the schema says it is, an unknown one: ignored by every
+  `dp1.ParseAndValidate*`, by signature-entry decoding and by `json.Unmarshal` into any DP-1 struct, and still part
+  of the signed bytes. `json.Unmarshal` straight into `playlist.Playlist` or `playlists.Overlay` still folds their
+  top-level members (they have no `UnmarshalJSON`, so that embedding them keeps working): use a
+  `dp1.ParseAndValidate*` entrypoint.
+- Structs that gained an `UnmarshalJSON` for this (`Channel`, `Group`, `Defaults`, `Signature`, `Note`, `Link` and
+  others) promote it when embedded anonymously, which skips the outer struct's own fields: use a named field.
+
+### Also in this release
+
 Signature `ts` check and legacy `signature` against a trust set (DP-1 v1.2.0 §7.1.1 step 5, §7.1.2). Additive.
 
 ### Added
