@@ -4,9 +4,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/display-protocol/dp1-go/internal/exactjson"
 
 	"github.com/display-protocol/dp1-go/playlist"
 )
@@ -161,7 +162,7 @@ func VerifyMultiSignaturesJSONDetailed(rawSignedJSON []byte) ([]SignatureResult,
 	var envelope struct {
 		Signatures []playlist.Signature `json:"signatures"`
 	}
-	if err := json.Unmarshal(rawSignedJSON, &envelope); err != nil {
+	if err := exactjson.Unmarshal(rawSignedJSON, &envelope); err != nil {
 		return nil, err
 	}
 	if len(envelope.Signatures) == 0 {

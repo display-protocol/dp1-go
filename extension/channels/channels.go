@@ -3,6 +3,7 @@ package channels
 
 import (
 	"github.com/display-protocol/dp1-go/extension/identity"
+	"github.com/display-protocol/dp1-go/internal/exactjson"
 	"github.com/display-protocol/dp1-go/playlist"
 )
 
@@ -20,6 +21,12 @@ type Channel struct {
 	CoverImage string               `json:"coverImage,omitempty"`
 	Signatures []playlist.Signature `json:"signatures,omitempty"`
 	Signature  string               `json:"signature,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (c *Channel) UnmarshalJSON(data []byte) error {
+	type plain Channel // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(c))
 }
 
 // RolePublisher is the role of the publisher of the channel.

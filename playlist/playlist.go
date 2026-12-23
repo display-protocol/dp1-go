@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/display-protocol/dp1-go/internal/exactjson"
+
 	"github.com/display-protocol/dp1-go/extension/contentrating"
 	"github.com/display-protocol/dp1-go/extension/identity"
 	"github.com/display-protocol/dp1-go/extension/playlists"
@@ -60,11 +62,10 @@ type Playlist struct {
 	// vocabulary is open and every present value other than exactly "public" — including "" —
 	// means unlisted: a plain string would read "" as absent and drop it on re-encode.
 	//
-	// A directory deciding what to list should read the member by exact key from the signed
-	// bytes, as dp1-feed-v2 does. encoding/json matches keys case-insensitively, so a document
-	// carrying both "visibility" and an unknown "Visibility" member can decode to the second.
-	// PlaylistItem takes its content-rating members by exact key for this reason; Playlist does
-	// not, because a Playlist.UnmarshalJSON would be promoted into structs that embed Playlist
+	// The dp1.ParseAndValidate* entrypoints read it, like every member, by its exact name. A
+	// plain json.Unmarshal into Playlist does not: encoding/json folds case, so an unknown
+	// "Visibility" member can replace it. Playlist alone among the document structs has no
+	// UnmarshalJSON to prevent that, because it would be promoted into structs that embed Playlist
 	// (ffos-user's dp1.Playlist does) and take over their decoding, dropping their own fields.
 	Visibility *string `json:"visibility,omitempty"`
 	// Satellites names smaller playlists published around this one — a burn record, a
@@ -81,6 +82,12 @@ type Defaults struct {
 	Display  *DisplayPrefs `json:"display,omitempty"`
 	License  string        `json:"license,omitempty"`
 	Duration *float64      `json:"duration,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (d *Defaults) UnmarshalJSON(data []byte) error {
+	type plain Defaults // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(d))
 }
 
 // PlaylistItem is one entry in a playlist.
@@ -179,6 +186,7 @@ type PlaylistItem struct {
 // changes the JCS payload. Sign and verify the original bytes, as DP-1 §7.1 requires, not a
 // re-encode.
 func (it *PlaylistItem) UnmarshalJSON(data []byte) error {
+	data = exactjson.Filter(data, it) // exact member names
 	// Local type to strip this method, or json.Unmarshal would call it again. The outer raw
 	// fields shadow the embedded typed ones: encoding/json prefers the shallower field.
 	type item PlaylistItem
@@ -375,10 +383,11 @@ type DisplayPrefs struct {
 // UnmarshalJSON matches the "interaction" member by exact name, for the same reason
 // InteractionPrefs matches its own members exactly: encoding/json would read a schema-valid
 // unknown "Interaction" member as the recognized one and let it revoke inherited controls.
-// Other fields keep encoding/json's matching; they cannot revoke an interaction. Receiver
+// Receiver
 // values are kept for absent members (receiver-merge), and null clears interaction.
 func (d *DisplayPrefs) UnmarshalJSON(data []byte) error {
-	type plain DisplayPrefs // strips this method to avoid recursion
+	data = exactjson.Filter(data, d) // exact member names
+	type plain DisplayPrefs          // strips this method to avoid recursion
 	shadow := struct {
 		plain
 		// Sink so a case-variant key never reaches the typed field; exact lookup follows.
@@ -507,10 +516,22 @@ type ReproBlock struct {
 	FrameHash     *FrameHash        `json:"frameHash,omitempty"`
 }
 
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (r *ReproBlock) UnmarshalJSON(data []byte) error {
+	type plain ReproBlock // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(r))
+}
+
 // FrameHash holds first-frame verification hashes.
 type FrameHash struct {
 	SHA256 string `json:"sha256,omitempty"`
 	Phash  string `json:"phash,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (f *FrameHash) UnmarshalJSON(data []byte) error {
+	type plain FrameHash // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(f))
 }
 
 // ProvenanceType identifies how provenance is expressed.
@@ -935,6 +956,12 @@ type Signature struct {
 	PayloadHash string `json:"payload_hash"`
 	Role        string `json:"role"`
 	Sig         string `json:"sig"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (s *Signature) UnmarshalJSON(data []byte) error {
+	type plain Signature // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(s))
 }
 
 // Signature roles (DP-1 §7.1.1).

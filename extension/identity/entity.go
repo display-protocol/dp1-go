@@ -4,6 +4,8 @@ package identity
 import (
 	"encoding/json"
 
+	"github.com/display-protocol/dp1-go/internal/exactjson"
+
 	"github.com/display-protocol/dp1-go/internal/jsonint"
 )
 
@@ -116,7 +118,8 @@ type Thumbnail struct {
 // Embedding Thumbnail anonymously in another struct promotes this method and would skip
 // the outer struct's own fields; use a named field instead.
 func (t *Thumbnail) UnmarshalJSON(data []byte) error {
-	type plain Thumbnail // strips this method to avoid recursion
+	data = exactjson.Filter(data, t) // exact member names
+	type plain Thumbnail             // strips this method to avoid recursion
 	shadow := struct {
 		*plain
 		W *jsonint.Int `json:"w,omitempty"`
@@ -136,6 +139,12 @@ type Biography struct {
 	Text      string `json:"text"`
 	Source    string `json:"source,omitempty"`
 	SourceURL string `json:"sourceUrl,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (b *Biography) UnmarshalJSON(data []byte) error {
+	type plain Biography // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(b))
 }
 
 // Link types accepted by the schema's links[].type enumeration (core ref-manifest
@@ -172,6 +181,12 @@ type Link struct {
 	Authors []Entity `json:"authors,omitempty"`
 }
 
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (l *Link) UnmarshalJSON(data []byte) error {
+	type plain Link // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(l))
+}
+
 // UnmarshalJSON reads "alias", "key", "id", "slug" and "ref" by their exact JSON names; every other member
 // decodes as with the default decoder. A "ref", "slug" or "alias" that is not a JSON string is ignored
 // rather than failing the decode (see the comment at the ref branch below).
@@ -191,7 +206,8 @@ type Link struct {
 // embedding); embedding it anonymously in another struct would promote this method and
 // skip the outer struct's own fields.
 func (e *Entity) UnmarshalJSON(data []byte) error {
-	type plain Entity // strips this method to avoid recursion
+	data = exactjson.Filter(data, e) // exact member names
+	type plain Entity                // strips this method to avoid recursion
 	shadow := struct {
 		*plain
 		// Sinks: a case-variant key lands here, never in the typed fields; exact keys follow.

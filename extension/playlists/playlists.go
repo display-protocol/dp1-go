@@ -4,6 +4,8 @@ package playlists
 import (
 	"encoding/json"
 
+	"github.com/display-protocol/dp1-go/internal/exactjson"
+
 	"github.com/display-protocol/dp1-go/extension/identity"
 )
 
@@ -15,6 +17,12 @@ type Note struct {
 	Title string `json:"title,omitempty"`
 	// Author is who wrote Text. Nil means the note is the curators' own.
 	Author *identity.Entity `json:"author,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (n *Note) UnmarshalJSON(data []byte) error {
+	type plain Note // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(n))
 }
 
 // Satellite names a smaller playlist published around this one — a burn record, a set of
@@ -99,11 +107,23 @@ type DynamicQuery struct {
 	ResponseMapping ResponseMapping   `json:"responseMapping"`
 }
 
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (q *DynamicQuery) UnmarshalJSON(data []byte) error {
+	type plain DynamicQuery // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(q))
+}
+
 // ResponseMapping describes how to map indexer JSON to playlist items.
 type ResponseMapping struct {
 	ItemsPath  string            `json:"itemsPath"`
 	ItemSchema string            `json:"itemSchema"`
 	ItemMap    map[string]string `json:"itemMap,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (m *ResponseMapping) UnmarshalJSON(data []byte) error {
+	type plain ResponseMapping // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(m))
 }
 
 // Overlay is the optional top-level extension object merged into a core playlist JSON value.

@@ -4,6 +4,8 @@ package refmanifest
 import (
 	"encoding/json"
 
+	"github.com/display-protocol/dp1-go/internal/exactjson"
+
 	"github.com/display-protocol/dp1-go/extension/identity"
 	"github.com/display-protocol/dp1-go/internal/jsonint"
 )
@@ -24,7 +26,8 @@ type Manifest struct {
 // empty keyboard list as a revocation of inherited controls. Receiver values are kept for an
 // absent member and null clears it, as the default decoder does.
 func (m *Manifest) UnmarshalJSON(data []byte) error {
-	type plain Manifest // strips this method to avoid recursion
+	data = exactjson.Filter(data, m) // exact member names
+	type plain Manifest              // strips this method to avoid recursion
 	shadow := struct {
 		plain
 		Controls json.RawMessage `json:"controls"` // sink; exact lookup follows
@@ -57,6 +60,12 @@ type Metadata struct {
 	Thumbnails  map[string]Thumbnail `json:"thumbnails,omitempty"`
 }
 
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (m *Metadata) UnmarshalJSON(data []byte) error {
+	type plain Metadata // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(m))
+}
+
 // Medium says what the work is made of, twice over (spec §4.1, refVersion 1.2.0): Type is
 // the filter a catalog groups by, Details the lines a reader sees under the title.
 type Medium struct {
@@ -67,6 +76,12 @@ type Medium struct {
 	// sound, dimensions, duration, technique, toolchain); at most eight, each 1–200
 	// characters. Consumers render them in order and must not reorder or parse them.
 	Details []string `json:"details,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (m *Medium) UnmarshalJSON(data []byte) error {
+	type plain Medium // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(m))
 }
 
 // Artist, Biography, Link and Thumbnail are the single Entity model of the DP-1 spec
@@ -119,6 +134,7 @@ type Controls struct {
 
 // UnmarshalJSON matches the "display" member by exact name; see [Manifest.UnmarshalJSON].
 func (c *Controls) UnmarshalJSON(data []byte) error {
+	data = exactjson.Filter(data, c) // exact member names
 	type plain Controls
 	shadow := struct {
 		plain
@@ -144,6 +160,7 @@ func (c *Controls) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON matches the "interaction" member by exact name; see [Manifest.UnmarshalJSON].
 // The block stays raw (merge decodes it), so a present member replaces the seeded bytes.
 func (d *DisplayControls) UnmarshalJSON(data []byte) error {
+	data = exactjson.Filter(data, d) // exact member names
 	type plain DisplayControls
 	shadow := struct {
 		plain
@@ -187,6 +204,7 @@ type SafetyControls struct {
 // UnmarshalJSON accepts every spelling of maxCpuPct and maxMemMB the schema's integer
 // accepts; see [identity.Thumbnail.UnmarshalJSON], including the note on embedding.
 func (s *SafetyControls) UnmarshalJSON(data []byte) error {
+	data = exactjson.Filter(data, s) // exact member names
 	type plain SafetyControls
 	shadow := struct {
 		*plain
@@ -205,4 +223,10 @@ type LocalizedMetadata struct {
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	CreditLine  string `json:"creditLine,omitempty"`
+}
+
+// UnmarshalJSON matches member names exactly; see package internal/exactjson.
+func (l *LocalizedMetadata) UnmarshalJSON(data []byte) error {
+	type plain LocalizedMetadata // strips this method to avoid recursion
+	return exactjson.Unmarshal(data, (*plain)(l))
 }
