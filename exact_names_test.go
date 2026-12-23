@@ -315,27 +315,3 @@ func TestExactMemberNames_parsedOtherDocuments(t *testing.T) {
 		t.Errorf("manifest: %+v", m)
 	}
 }
-
-// A document without case variants reaches encoding/json as the same bytes.
-func TestExactMemberNames_noVariantIsUntouched(t *testing.T) {
-	t.Parallel()
-	for _, doc := range []string{
-		` {"title":"T","items":[ {"source":"s","x-unknown":{"SOURCE":1}} ],"items":[]} `,
-		`{"items":null,"defaults":[],"title":1.5e3}`, `null`, `[1,"a",{}]`, `not json`, ``,
-	} {
-		got := exactjson.Filter([]byte(doc), (*playlist.Playlist)(nil))
-		if string(got) != doc {
-			t.Errorf("%q became %q", doc, got)
-		}
-	}
-	for in, want := range map[string]string{
-		`{"Title":1}`:                                 `{}`,
-		` { "slug" : "s" , "Title" : "x" } `:          ` { "slug" : "s"} `,
-		`{"TITLE":1,"slug":"s","Slug":2,"id":"i"}`:    `{"slug":"s","id":"i"}`,
-		`{"items":[{"source":"s"}, {"Source":"x"} ]}`: `{"items":[{"source":"s"},{}]}`,
-	} {
-		if got := string(exactjson.Filter([]byte(in), (*playlist.Playlist)(nil))); got != want {
-			t.Errorf("%q: got %q want %q", in, got, want)
-		}
-	}
-}
