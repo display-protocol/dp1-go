@@ -7,6 +7,10 @@ compatibility; every break is listed here with the migration.
 
 ### Fixed
 
+- **A `dynamicQuery` template the SDK did not recognise is no longer sent to the indexer.** `{{ limit }}`,
+  `{{viewer-address}}` and `{{}}` went out as written and `{{{{limit}}}}` as `{{20}}`. Every `{{...}}` is now a
+  template (playlists extension §4.4): unless its content is exactly a name that `HydrationParams` holds,
+  hydration returns `ErrDynamicQueryHydration` and no request is made.
 - **A member whose name differs only in case is no longer read as the DP-1 member.** `encoding/json` folds case, so
   `{"source":"https://a","SOURCE":"file:///x"}` passed the schema on `source`, verified, and handed Go code
   `file:///x`. Such a member is now what the schema says it is, an unknown one: ignored by every

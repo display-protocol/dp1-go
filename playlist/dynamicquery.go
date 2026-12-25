@@ -29,6 +29,7 @@ const (
 
 // HydrationParams maps template placeholder names (without "{{ }}") to replacement
 // strings. Keys must match names inside templates, e.g. "viewer_address" for "{{viewer_address}}".
+// A key that is not a name ([A-Za-z_][A-Za-z0-9_]*) resolves nothing.
 type HydrationParams map[string]string
 
 var (
@@ -76,7 +77,17 @@ func (o *DynamicQueryFetchOptions) reportInvalidItem(index int, err error) {
 	log.Printf("dp1: discarded dynamicQuery item %d: %v", index, err)
 }
 
-var placeholderRE = regexp.MustCompile(`\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}`)
+// templateRE finds every {{...}} template, whatever is between the braces; placeholderNameRE says
+// which contents name a parameter. They are two steps on purpose: with one pattern, a template it
+// did not recognize ({{ limit }}, {{viewer-address}}) was not a template at all and went to the
+// indexer as written, although §4.4 requires skipping a query whose template cannot be resolved.
+// The match is shortest-first, so the last brace of a JSON body ({"limit":{{limit}}}) stays
+// literal, and nested braces ({{{{limit}}}}) yield a name that is refused. A "{{" with no "}}"
+// after it is not a template.
+var (
+	templateRE        = regexp.MustCompile(`(?s)\{\{(.*?)\}\}`)
+	placeholderNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+)
 
 // ResolveDynamicQuery resolves the playlists extension dynamicQuery on p, when present.
 // It calls [PlaylistItemsFromDynamicQuery] with p.DynamicQuery and appends the returned items
@@ -88,6 +99,10 @@ var placeholderRE = regexp.MustCompile(`\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}`)
 // Hydration rules, HTTP behavior, item discarding and errors are the same as
 // [PlaylistItemsFromDynamicQuery] with dq set to p.DynamicQuery. When every response item is
 // discarded the static items are still returned, without error.
+//
+// On any error (an unresolved template, the request, the response) the dynamic part is skipped and
+// the returned playlist is nil. p is left as it was, so the caller shows p.Items: that is the
+// "skip query; show static content" of playlists extension §4.4.
 //
 // opts may be nil for default endpoint policy ([DynamicQueryFetchOptions] zero value).
 func (p *Playlist) ResolveDynamicQuery(ctx context.Context, params HydrationParams, client *http.Client, opts *DynamicQueryFetchOptions) (*Playlist, error) {
@@ -113,7 +128,7 @@ func (p *Playlist) ResolveDynamicQuery(ctx context.Context, params HydrationPara
 
 // PlaylistItemsFromDynamicQuery fetches and decodes dynamic playlist items from an indexer
 // according to dq (the playlists extension dynamicQuery). It replaces {{name}} placeholders
-// in dq.Query with params, issues one HTTP request to dq.Endpoint, walks dq.ResponseMapping
+// in dq.Query with params (see [HydrateDynamicQueryString]), issues one HTTP request to dq.Endpoint, walks dq.ResponseMapping
 // (itemsPath, itemMap) to obtain objects, validates each with
 // [validate.PlaylistItemWithPlaylistsAndContentRatingExtensions] (core item plus playlists and content-rating overlays),
 // and returns the decoded [PlaylistItem] slice. [Playlist.ResolveDynamicQuery] uses this when
@@ -133,8 +148,9 @@ func (p *Playlist) ResolveDynamicQuery(ctx context.Context, params HydrationPara
 // POST sends an empty query string; https-json GET uses the bare endpoint URL; https-json POST
 // may send an empty body).
 //
-// When dq.Query is non-empty, params must supply every placeholder name it uses; otherwise
-// hydration fails with [ErrDynamicQueryHydration]. Extra keys in params are ignored.
+// When dq.Query is non-empty, every {{...}} template in it must resolve from params; otherwise
+// hydration fails with [ErrDynamicQueryHydration] and no request is made. Extra keys in params
+// are ignored.
 func PlaylistItemsFromDynamicQuery(ctx context.Context, dq *playlists.DynamicQuery, params HydrationParams, client *http.Client, opts *DynamicQueryFetchOptions) ([]PlaylistItem, error) {
 	if dq == nil {
 		return nil, fmt.Errorf("%w: nil dynamicQuery", ErrDynamicQueryRequest)
@@ -219,8 +235,11 @@ func dynamicItem(raw json.RawMessage, itemMap map[string]string) (PlaylistItem, 
 	return it, nil
 }
 
-// HydrateDynamicQueryString replaces {{name}} placeholders using params. If query is empty,
-// returns ("", nil) and does not inspect params.
+// HydrateDynamicQueryString replaces every {{...}} template in query using params. A template
+// resolves only when its content is exactly a name ([A-Za-z_][A-Za-z0-9_]*, no spaces) that params
+// holds; if any does not, the result is ("", [ErrDynamicQueryHydration]) and nothing should be sent.
+// Values are inserted as given and not scanned again. If query is empty, returns ("", nil) and does
+// not inspect params.
 func HydrateDynamicQueryString(query string, params HydrationParams) (string, error) {
 	return hydrateDynamicQueryString(query, params)
 }
@@ -229,32 +248,26 @@ func hydrateDynamicQueryString(query string, params HydrationParams) (string, er
 	if query == "" {
 		return "", nil
 	}
-	if params == nil {
-		params = HydrationParams{}
-	}
 	seen := map[string]struct{}{}
-	var missing []string
-	for _, m := range placeholderRE.FindAllStringSubmatch(query, -1) {
-		name := m[1]
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		if _, ok := params[name]; !ok {
-			missing = append(missing, name)
-		}
-	}
-	if len(missing) > 0 {
-		return "", fmt.Errorf("%w: missing params for placeholders: %s", ErrDynamicQueryHydration, strings.Join(missing, ", "))
-	}
-
+	var unresolved []string
 	var b strings.Builder
 	last := 0
-	for _, loc := range placeholderRE.FindAllStringSubmatchIndex(query, -1) {
-		b.WriteString(query[last:loc[0]])
+	for _, loc := range templateRE.FindAllStringSubmatchIndex(query, -1) {
 		name := query[loc[2]:loc[3]]
-		b.WriteString(params[name])
+		v, ok := params[name]
+		if !ok || !placeholderNameRE.MatchString(name) {
+			if _, dup := seen[name]; !dup {
+				seen[name] = struct{}{}
+				unresolved = append(unresolved, fmt.Sprintf("%q", query[loc[0]:loc[1]]))
+			}
+			continue
+		}
+		b.WriteString(query[last:loc[0]])
+		b.WriteString(v)
 		last = loc[1]
+	}
+	if len(unresolved) > 0 {
+		return "", fmt.Errorf("%w: unresolved templates: %s", ErrDynamicQueryHydration, strings.Join(unresolved, ", "))
 	}
 	b.WriteString(query[last:])
 	return b.String(), nil

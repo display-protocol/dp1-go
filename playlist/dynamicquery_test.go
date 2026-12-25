@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/display-protocol/dp1-go/extension/contentrating"
@@ -1490,5 +1491,74 @@ func TestDynamicQueryNumberLiterals(t *testing.T) {
 		if !errors.Is(err, ErrDynamicQueryResponse) {
 			t.Errorf("trailing %q: %v", trailing, err)
 		}
+	}
+}
+
+// Playlists extension §4.4: every {{...}} template is replaced before the request, and a query
+// holding one that cannot be resolved is skipped. A template the SDK does not recognize is
+// unresolved, not literal text.
+func TestHydrateDynamicQueryString_templates(t *testing.T) {
+	t.Parallel()
+	params := HydrationParams{"limit": "20", "viewer_address": "tz1abc"}
+	tests := []struct {
+		name  string
+		query string
+		want  string // empty: the query must be refused
+	}{
+		{name: "spaces inside braces", query: "limit={{ limit }}"},
+		{name: "hyphenated name", query: "owner={{viewer-address}}"},
+		{name: "nested braces", query: "limit={{{{limit}}}}"},
+		{name: "extra opening brace", query: "limit={{{limit}}"},
+		{name: "empty template", query: "limit={{}}"},
+		{name: "newline inside braces", query: "limit={{limit\n}}"},
+		{name: "one good one bad", query: "limit={{limit}}&owner={{viewer-address}}"},
+		{name: "unknown name", query: "chain={{chain}}"},
+		{name: "adjacent templates", query: "{{limit}}{{limit}}", want: "2020"},
+		{name: "template closing a JSON body", query: `{"filter":{"limit":{{limit}}}}`, want: `{"filter":{"limit":20}}`},
+		{name: "nested JSON without templates", query: `{"a":{"b":1}}`, want: `{"a":{"b":1}}`},
+		{name: "unclosed braces are not a template", query: "q={{limit", want: "q={{limit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := HydrateDynamicQueryString(tt.query, params)
+			if tt.want == "" {
+				if !errors.Is(err, ErrDynamicQueryHydration) || got != "" {
+					t.Fatalf("got %q, %v; want ErrDynamicQueryHydration", got, err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveDynamicQuery_unresolvedTemplateSendsNothing(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	t.Cleanup(srv.Close)
+	p := &Playlist{
+		Items: []PlaylistItem{{Source: "https://s"}},
+		DynamicQuery: &playlists.DynamicQuery{
+			Profile:         ProfileGraphQLV1,
+			Endpoint:        srv.URL,
+			Query:           "query { works(limit: {{ limit }}) { source } }",
+			ResponseMapping: playlists.ResponseMapping{ItemsPath: "data.works", ItemSchema: "dp1/1.1"},
+		},
+	}
+	_, err := p.ResolveDynamicQuery(context.Background(), HydrationParams{"limit": "20"}, srv.Client(),
+		&DynamicQueryFetchOptions{AllowInsecureHTTP: true})
+	if !errors.Is(err, ErrDynamicQueryHydration) {
+		t.Fatalf("got %v", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("endpoint was called %d times", n)
+	}
+	// The caller still has the static content to show.
+	if len(p.Items) != 1 || p.Items[0].Source != "https://s" {
+		t.Fatalf("static items changed: %+v", p.Items)
 	}
 }
