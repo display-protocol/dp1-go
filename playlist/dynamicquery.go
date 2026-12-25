@@ -100,6 +100,10 @@ var (
 // [PlaylistItemsFromDynamicQuery] with dq set to p.DynamicQuery. When every response item is
 // discarded the static items are still returned, without error.
 //
+// On any error (an unresolved template, the request, the response) the dynamic part is skipped and
+// the returned playlist is nil. p is left as it was, so the caller shows p.Items: that is the
+// "skip query; show static content" of playlists extension §4.4.
+//
 // opts may be nil for default endpoint policy ([DynamicQueryFetchOptions] zero value).
 func (p *Playlist) ResolveDynamicQuery(ctx context.Context, params HydrationParams, client *http.Client, opts *DynamicQueryFetchOptions) (*Playlist, error) {
 	if p == nil {

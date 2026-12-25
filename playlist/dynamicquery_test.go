@@ -1557,4 +1557,8 @@ func TestResolveDynamicQuery_unresolvedTemplateSendsNothing(t *testing.T) {
 	if n := hits.Load(); n != 0 {
 		t.Fatalf("endpoint was called %d times", n)
 	}
+	// The caller still has the static content to show.
+	if len(p.Items) != 1 || p.Items[0].Source != "https://s" {
+		t.Fatalf("static items changed: %+v", p.Items)
+	}
 }
