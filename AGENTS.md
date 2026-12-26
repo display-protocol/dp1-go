@@ -2,8 +2,6 @@
 
 Top-level repo contract for coding agents.
 
-Tool-specific adapters live in `.cursor/`, `.codex/`, `opencode.json`.
-
 ## Purpose
 
 This repository is the **Go SDK for [DP-1](https://github.com/display-protocol/dp1)** (Display Protocol 1): playlists, playlist-groups (exhibitions), ref manifests, optional registered JSON Schema extensions (e.g. playlists, channels), and helpers for **JCS canonicalization (RFC 8785)**, **payload hashing**, and **Ed25519** verification (legacy single-signature and v1.1+ multi-signature).
@@ -32,7 +30,7 @@ This repository is the **Go SDK for [DP-1](https://github.com/display-protocol/d
 - **Stable error semantics:** `ErrValidation` and `ErrSigInvalid` (and related) are re-exported for `errors.Is` / `errors.As`. `CodedError` + `ErrorCode` map to DP-1 §14 where applicable; reserved §14 codes that this SDK does not emit remain documented in `errors.go` for players—do not repurpose them for unrelated failures.
 - **Signing and hashing:** Payload canonicalization follows DP-1 §7.1: strip top-level `signature` / `signatures`, JCS the remainder, append a single trailing LF to the octets that are hashed, then SHA-256; Ed25519 signs the **32-byte** digest. Any change here is a **compatibility break** with other implementations—add tests that lock the behavior to the spec wording.
 - **Merge package:** `merge` applies resolution order: defaults → item `inlineManifest` controls → ref manifest controls → item `override` → item-local fields. The `inlineManifest` slot sits immediately below `ref` per Playlist Extension §3.6 (a fetched manifest is authoritative; the inline copy is the offline fallback). Changes must preserve that ordering and remain consistent with README and spec intent.
-- **Test hooks:** `PlaylistCoreSchemaValidate` and the other `*SchemaValidate` vars in `parse.go` exist only for tests; they must not be reassigned concurrently in production.
+- **Test hooks:** `PlaylistCoreSchemaValidate` and the other `*SchemaValidate` vars in `parse.go` exist only for tests; they must not be reassigned concurrently in production. In tests, save the original, assign the stub, and restore with `t.Cleanup`; for decode-path tests, assert `errors.As` to `*CodedError` and the expected `ErrorCode` (see `parse_test.go`).
 
 ## Workflow
 
