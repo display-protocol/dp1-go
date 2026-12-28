@@ -7,6 +7,14 @@ compatibility; every break is listed here with the migration.
 
 ### Fixed
 
+- **A `dynamicQuery` `itemMap` that swaps or chains names puts every field where the map says.** With
+  `{"title":"source","source":"title"}` one of the two was lost, depending on Go's map order. Every source is now
+  read from the response element as received.
+- **Signing, verification and `jcs.Transform` refuse input that is not I-JSON** (RFC 8785 §3.1), as `dp1-js`
+  does: a member name repeated in any object, a byte that is not UTF-8, or an unpaired surrogate escape. Before,
+  the last top-level duplicate was the one hashed and a bad byte was signed as received, so a document that
+  verified can now fail. `dp1.ParseAndValidate*` and `dynamicQuery` also refuse invalid UTF-8, which they read as
+  U+FFFD; duplicate names and lone surrogates still parse.
 - **A `dynamicQuery` template the SDK did not recognise is no longer sent to the indexer.** `{{ limit }}`,
   `{{viewer-address}}` and `{{}}` went out as written and `{{{{limit}}}}` as `{{20}}`. Every `{{...}}` is now a
   template (playlists extension §4.4): unless its content is exactly a name that `HydrationParams` holds,

@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"path/filepath"
 	"sync"
+	"unicode/utf8"
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/display-protocol/dp1-go/internal/ijson"
 	"github.com/display-protocol/dp1-go/internal/schema"
 )
 
@@ -91,6 +93,11 @@ func validateAgainst(url string, data []byte) error {
 	c, err := compilerSingleton()
 	if err != nil {
 		return err
+	}
+	// encoding/json reads a bad byte as U+FFFD, so the value validated and decoded would not
+	// be the one the document holds. JSON exchanged as bytes is UTF-8 (RFC 8259 §8.1).
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%w: json: %w", ErrValidation, ijson.ErrInvalidUTF8)
 	}
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {

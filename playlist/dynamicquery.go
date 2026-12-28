@@ -15,9 +15,11 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/display-protocol/dp1-go/extension/identity"
 	"github.com/display-protocol/dp1-go/extension/playlists"
+	"github.com/display-protocol/dp1-go/internal/ijson"
 	"github.com/display-protocol/dp1-go/internal/validate"
 )
 
@@ -470,6 +472,9 @@ func extractDynamicItems(body []byte, profile string, rm playlists.ResponseMappi
 	// The syntax check is separate from the number decode below. Unmarshal into a RawMessage
 	// rejects malformed and trailing data, which a Decoder alone would let through, without
 	// converting any number.
+	if !utf8.Valid(body) {
+		return nil, fmt.Errorf("%w: json: %w", ErrDynamicQueryResponse, ijson.ErrInvalidUTF8)
+	}
 	var whole json.RawMessage
 	if err := json.Unmarshal(body, &whole); err != nil {
 		return nil, fmt.Errorf("%w: json: %w", ErrDynamicQueryResponse, err)
@@ -532,7 +537,8 @@ func jsonAtDotPath(root any, path string) (any, error) {
 }
 
 // applyItemMap maps indexer field names to DP-1 item fields: each key is the DP-1
-// property name, each value is the source property name in the indexer JSON.
+// property name, each value is the source property name in the indexer JSON. Every source is
+// read from the element as received, so a map may swap or chain names.
 func applyItemMap(raw json.RawMessage, itemMap map[string]string) (json.RawMessage, error) {
 	if len(itemMap) == 0 {
 		return raw, nil
@@ -542,12 +548,14 @@ func applyItemMap(raw json.RawMessage, itemMap map[string]string) (json.RawMessa
 		return nil, err
 	}
 	out := maps.Clone(obj)
+	// Two passes: all source names are removed before any target is written, so that no
+	// mapping removes what another one wrote, whatever order the map yields.
+	for _, idxKey := range itemMap {
+		delete(out, idxKey)
+	}
 	for dpKey, idxKey := range itemMap {
 		if v, ok := obj[idxKey]; ok {
 			out[dpKey] = v
-			if idxKey != dpKey {
-				delete(out, idxKey)
-			}
 		}
 	}
 	return json.Marshal(out)

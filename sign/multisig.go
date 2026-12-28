@@ -179,8 +179,8 @@ func VerifyMultiSignaturesJSONDetailed(rawSignedJSON []byte) ([]SignatureResult,
 		// A failure to compute the document digest is reported on every entry rather than as
 		// the call's error, so each entry's Err stays exactly what VerifyMultiSignature would
 		// return for it, and VerifyMultiSignaturesJSON's (ok, failed) contract is unchanged.
-		// Unreachable in practice: the decode above already proved rawSignedJSON is a JSON
-		// object, which is the only thing stripping and JCS can fail on.
+		// The decode above accepts some documents that cannot be canonicalized: a repeated
+		// member name, invalid UTF-8 or a lone surrogate (RFC 8785 §3.1).
 		err := digestErr
 		if err == nil {
 			err = verifyEntryAgainstDigest(digest, sig)
