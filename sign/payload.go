@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	jcspkg "github.com/display-protocol/dp1-go/jcs"
+	"github.com/display-protocol/dp1-go/internal/ijson"
 )
 
 // decodeTopLevel decodes raw into its top-level members, leaving every value as raw bytes. This
@@ -15,6 +15,11 @@ import (
 // handing raw to a second function that parses it again (on a multi-megabyte playlist each such
 // parse is tens of milliseconds).
 func decodeTopLevel(raw []byte) (map[string]json.RawMessage, error) {
+	// On the received bytes, before the decode: a map keeps only the last of two top-level
+	// members with one name, so the check jcs.Transform makes later would not see them.
+	if err := ijson.Check(raw); err != nil {
+		return nil, fmt.Errorf("strip signatures: %w", err)
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("strip signatures: %w", err)
@@ -50,7 +55,7 @@ func canonicalPayload(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jcspkg.Transform(stripped)
+	return ijson.Canonicalize(stripped)
 }
 
 // digestOfCanonical is SHA-256(canon + LF): the §7.1 digest of an already canonicalized payload.
@@ -94,7 +99,7 @@ func signingDigestOfDecoded(m map[string]json.RawMessage) ([32]byte, error) {
 	if err != nil {
 		return zero, err
 	}
-	canon, err := jcspkg.Transform(stripped)
+	canon, err := ijson.Canonicalize(stripped)
 	if err != nil {
 		return zero, err
 	}
