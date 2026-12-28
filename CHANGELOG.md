@@ -3,7 +3,10 @@
 Notable changes to the dp1-go SDK. The module is `v0.x`, so minor versions may break source
 compatibility; every break is listed here with the migration.
 
-## Unreleased
+## v0.14.0 — 2026-12-24
+
+Exact DP-1 member names on every typed decode (dp1-go#31), and the signature `ts` check with legacy `signature`
+verification against a trust set (dp1-go#30). Schema pin unchanged: `b0ea9c1`.
 
 ### Fixed
 
